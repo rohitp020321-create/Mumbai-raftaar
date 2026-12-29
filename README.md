@@ -1,47 +1,73 @@
-# Sem III Study Bench
+# Mumbai Raftaar
 
-An installable study app for **LL.B. Second Year, Semester III (University of Mumbai)** —
-syllabus tracker, case bank, flashcards, MCQ drills and answer-writing practice for
-Administrative Law, Company Law, Transfer of Property, Family Law II and ADR.
+A motorbike racing game for phones, set on six roads in Mumbai, Navi Mumbai and Thane.
+Race five rivals through live traffic, earn coins, buy a faster bike, open the next road.
 
-Everything is in `index.html`: no build step, no dependencies, no backend.
-Progress is stored in the browser on the device you study on.
+![The six routes](docs/routes.jpg)
 
-## Publish it (GitHub Pages)
+It is a plain web page: no accounts, no ads, no server. It installs from the browser, works
+offline, and keeps your progress on your own phone.
+
+## How to play
+
+| | On a phone | On a keyboard |
+|---|---|---|
+| Steer | Slide your left thumb on the pad, or tilt (turn it on in Settings) | Left and right arrows, or A and D |
+| Boost | Hold **Boost** | Space, up arrow or W |
+| Brake | Hold **Brake** | Down arrow or S |
+| Pause | Pause button, or the phone's back button | Esc |
+
+- Finish in the **top 3** to open the next road.
+- **Squeeze past traffic** to earn coins and refill your boost. Several close passes in a row pay more.
+- A **vada pav** on the road is a big boost refill. Potholes slow you down. Barricades and buses win.
+
+## The roads
+
+| Road | Where | Length | Look |
+|---|---|---|---|
+| Marine Drive | Mumbai | 3.1 km | Night, lights on |
+| Palm Beach Road | Navi Mumbai | 3.6 km | Sunrise, flamingos |
+| South Mumbai | Mumbai | 3.0 km | Golden hour, Gateway of India to CSMT |
+| Bandra-Worli Sea Link | Mumbai | 4.0 km | Clear day, open sea |
+| Ghodbunder Road | Thane | 4.0 km | Green hills, low cloud |
+| Western Express Highway | Mumbai | 4.8 km | Monsoon, office rush |
+
+The roads are shortened and the landmarks simplified. Two-wheelers are not allowed on the real
+Sea Link; this is the only place to ride one there.
+
+## Put it online
+
+The repository is the website. On GitHub: **Settings, Pages, Deploy from a branch, main, / (root)**.
+
+## Install it on a phone
+
+- **Android:** open the link in Chrome, menu, **Install app** (or **Add to Home screen**).
+- **iPhone:** open the link in Safari, Share, **Add to Home Screen**.
+
+## Change something
+
+There is no build step. Edit a file, then run:
 
 ```bash
-# from this folder
-git init
-git add -A
-git commit -m "Sem III Study Bench"
-git branch -M main
-git remote add origin https://github.com/<your-username>/sem3-study-bench.git
-git push -u origin main
+npm run stamp   # tells installed copies there is a new version; run it before every push
+npm test        # bots race every road with every bike and check it stays fair
 ```
 
-Then on GitHub: **Settings → Pages → Source: Deploy from a branch → main / (root) → Save**.
-A minute later the app is live at `https://<your-username>.github.io/sem3-study-bench/`.
+To try it on your computer, serve the folder (`python3 -m http.server`) and open the address it prints.
 
-## Install it as an app
+| | |
+|---|---|
+| `src/data.js` | Bikes, prices, rivals, roads, traffic mix, landmarks along the way. Start here. |
+| `src/sim.js`, `src/track.js` | Race rules and road shape. No graphics, so the tests can run them. |
+| `src/world.js`, `src/models.js` | City scenery, bikes and vehicles |
+| `src/art.js`, `src/geo.js` | Drawn textures and signs, mesh builder |
+| `src/view.js` | Camera, weather, effects |
+| `src/audio.js` | Engine, horns and the dhol loop, all generated |
+| `src/input.js`, `src/main.js` | Controls, screens, saved progress |
+| `sw.js` | Offline copy. The file list and version are written by `npm run stamp`. |
+| `vendor/three.js` | three.js, cut down to what the game uses. Rebuild with `vendor/build.sh`. |
 
-- **iPhone / iPad** — open the URL in Safari → Share → *Add to Home Screen*
-- **Mac, Safari** — File → *Add to Dock*
-- **Chrome / Edge** — install icon in the address bar, or ⋮ → *Cast, save and share* → *Install page as app*
-- **Android** — Chrome shows an *Install app* prompt
+## Credits
 
-It then opens in its own window with its own icon, and works offline (service worker).
-
-## Updating the content
-
-The content packs live in the generator project, not here. Rebuild there and replace
-`index.html` — the service worker's cache name changes with the content, so installed
-copies pick up the new version on next launch.
-
-## Layout
-
-```
-index.html               the whole app
-manifest.webmanifest     name, icons, standalone display
-sw.js                    offline cache
-icons/                   192 / 512 / maskable / apple-touch
-```
+[three.js](https://threejs.org) (MIT). Typefaces: Teko by the Teko Project Authors and Mukta by Ek Type
+(both SIL Open Font License). Licences are next to the files.

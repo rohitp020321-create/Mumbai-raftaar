@@ -1,0 +1,354 @@
+/* Race rules: player physics, rivals, traffic, hits, near misses, finish order.
+   No rendering in here, so test/balance.mjs can run whole races in Node. */
+import { LANE } from './track.js';
+import { RIVALS } from './data.js';
+
+export const KINDS = {
+  taxi: { l: 4.0, w: 1.6, v: [11, 16] }, hatch: { l: 3.7, w: 1.65, v: [12, 18] },
+  sedan: { l: 4.5, w: 1.75, v: [13, 19] }, suv: { l: 4.6, w: 1.85, v: [13, 19] },
+  auto: { l: 2.7, w: 1.35, v: [8, 12] }, tempo: { l: 4.6, w: 1.7, v: [10, 14] },
+  bus: { l: 10.5, w: 2.5, v: [9, 12] }, ddbus: { l: 9.6, w: 2.5, v: [9, 12] },
+  nmmt: { l: 10.5, w: 2.5, v: [9, 12] }, tmt: { l: 10.5, w: 2.5, v: [9, 12] },
+  truck: { l: 7.6, w: 2.4, v: [9, 13] }, tanker: { l: 7.0, w: 2.35, v: [9, 12] },
+};
+const BIKE_L = 2.0, BIKE_W = 0.7;
+const AHEAD = 420, BEHIND = 70, TRAFFIC_MAX = 30;
+
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const toward = (v, to, by) => (v < to ? Math.min(to, v + by) : Math.max(to, v - by));
+
+export class Race {
+  constructor(track, bike, seed = Date.now()) {
+    this.track = track; this.route = track.route; this.bike = bike;
+    this.rand = rng(seed);
+    this.edge = track.half - 0.45;
+    this.time = 0; this.phase = 'countdown'; this.count = 3.4;
+    this.events = []; this.coins = 0; this.nears = 0; this.combo = 0; this.comboT = 0; this.crashes = 0;
+    this.finished = [];
+    const R = this.route;
+
+    this.player = {
+      name: 'You', s: 0, x: -1.6, v: 0, vx: 0, boost: 0.4, boosting: false, braking: false,
+      crash: 0, safe: 0, slip: 0, shake: 0, isPlayer: true,
+    };
+    const spread = [0.05, 0.015, -0.02, -0.06, -0.1];
+    this.rivals = RIVALS.map((r, i) => ({
+      ...r, index: i, s: 5 + (4 - i) * 4.2, x: i % 2 ? 1.6 : -1.6, v: 0, vx: 0,
+      top: Math.max(R.pace, bike.top * 0.86) * (1 + spread[i]), tx: i % 2 ? 1.6 : -1.6, think: this.rand() * 0.3, wob: this.rand() * 9,
+    }));
+    this.player.x = 0;
+
+    this.traffic = [];
+    this.nextSpawn = 95;
+    this.bag = Object.entries(R.mix).flatMap(([k, n]) => Array(n).fill(k));
+    this.fillTraffic();
+    this.layItems();
+  }
+
+  emit(type, data = {}) { this.events.push({ type, ...data }); }
+
+  /* Potholes, barricades, vada pav (boost) and coin lines, fixed at the start. */
+  layItems() {
+    const { rand, edge } = this, R = this.route, items = [];
+    for (let s = 170; s < this.track.len - 60; s += 55 + rand() * 75) {
+      if (rand() < R.potholes * 0.7) items.push({ type: 'pothole', s, x: (rand() * 2 - 1) * (edge - 0.8), r: 0.55 + rand() * 0.35 });
+    }
+    for (let s = 420; s < this.track.len - 150; s += 260 + rand() * 260) {
+      if (rand() < R.barricades) items.push({ type: 'barricade', s, x: (rand() < 0.5 ? -1 : 1) * (edge - 0.1), r: 0.55 });
+    }
+    for (let s = 230; s < this.track.len - 80; s += 270 + rand() * 120) {
+      items.push({ type: 'vada', s, x: (rand() * 2 - 1) * (edge - 0.7), r: 0.9 });
+    }
+    for (let s = 120; s < this.track.len - 120; s += 130 + rand() * 90) {
+      const x0 = (rand() * 2 - 1) * (edge - 1.4), sw = (rand() * 2 - 1) * 1.2;
+      for (let i = 0; i < 6; i++) items.push({ type: 'coin', s: s + i * 7, x: x0 + sw * Math.sin(i * 0.55), r: 0.95 });
+    }
+    items.sort((a, b) => a.s - b.s);
+    this.items = items; this.itemAt = 0;
+  }
+
+  fillTraffic() {
+    const horizon = this.player.s + AHEAD;
+    while (this.nextSpawn < horizon && this.traffic.length < TRAFFIC_MAX) {
+      const s = this.nextSpawn;
+      this.nextSpawn += this.route.gap * (0.55 + this.rand() * 0.9);
+      const kind = this.bag[(this.rand() * this.bag.length) | 0], K = KINDS[kind];
+      let lane = (this.rand() * this.route.lanes) | 0;
+      if (K.l > 6 && this.rand() < 0.6) lane = Math.min(lane, 1);
+      const clash = this.traffic.some(t => t.lane === lane && Math.abs(t.s - s) < (t.l + K.l) / 2 + 9);
+      if (clash) continue;
+      const v = K.v[0] + this.rand() * (K.v[1] - K.v[0]);
+      this.traffic.push({
+        kind, l: K.l, w: K.w, s, lane, x: this.track.laneX(lane) + (this.rand() - 0.5) * 0.5,
+        want: v, v, turn: 0, wait: 3 + this.rand() * 9, tint: this.rand(), passed: false, id: ++this.ids || (this.ids = 1),
+      });
+    }
+    if (this.nextSpawn < this.player.s + AHEAD - 150) this.nextSpawn = this.player.s + AHEAD - 20;
+  }
+
+  step(dt, input) {
+    if (this.phase === 'countdown') {
+      const before = Math.ceil(this.count);
+      this.count -= dt;
+      const now = Math.ceil(this.count);
+      if (now !== before && now > 0 && now < 4) this.emit('count', { n: now });
+      if (this.count <= 0) { this.phase = 'race'; this.emit('go'); }
+      this.moveTraffic(dt);
+      return;
+    }
+    this.time += dt;
+    this.movePlayer(dt, input);
+    this.moveRivals(dt);
+    this.moveTraffic(dt);
+    this.fillTraffic();
+    if (this.phase === 'race') { this.hitTraffic(dt); this.hitRivals(); this.hitItems(); }
+    this.checkFinish();
+    if (this.comboT > 0 && (this.comboT -= dt) <= 0) this.combo = 0;
+  }
+
+  movePlayer(dt, input) {
+    const p = this.player, b = this.bike;
+    p.shake = Math.max(0, p.shake - dt * 2.5);
+    p.safe = Math.max(0, p.safe - dt);
+    p.slip = Math.max(0, p.slip - dt);
+    if (p.crash > 0) {
+      p.v = Math.max(0, p.v - 26 * dt); p.vx *= 0.94; p.s += p.v * dt;
+      p.boosting = false; p.crash -= dt;
+      if (p.crash <= 0) this.respawn();
+      return;
+    }
+    const auto = this.phase === 'finish';
+    const steer = auto ? clamp(-p.x * 0.3, -0.5, 0.5) : clamp(input.steer || 0, -1, 1);
+    p.braking = !auto && !!input.brake;
+    p.boosting = !auto && !!input.boost && p.boost > 0 && !p.braking && p.v > 5;
+    p.boost = clamp(p.boost + (p.boosting ? -0.3 : 0.022) * dt, 0, 1);
+
+    const top = (auto ? 0.6 : 1) * b.top * (p.boosting ? 1.22 : 1), acc = b.acc * (p.boosting ? 1.9 : 1);
+    if (p.braking) p.v = Math.max(0, p.v - 17 * dt);
+    else if (p.v > top) p.v = Math.max(top, p.v - 7 * dt);
+    else p.v = Math.min(top, p.v + acc * (1 - (p.v / top) ** 2 * 0.93) * dt);
+
+    const k = this.track.at(p.s).k;
+    const reach = 8.6 * b.grip * Math.min(1, p.v / 11) * (p.slip > 0 ? 0.45 : 1);
+    p.vx += (steer * reach - p.vx) * Math.min(1, dt * (p.slip > 0 ? 3 : 8.5));
+    const drift = k * p.v * p.v * (this.route.wet ? 0.27 : 0.22) / b.grip;
+    p.x += (p.vx - drift) * dt;
+    p.s += p.v * dt;
+
+    if (Math.abs(p.x) > this.edge) {
+      const side = Math.sign(p.x);
+      p.x = side * this.edge;
+      if (p.vx * side > 0) p.vx = 0;
+      if (p.v > 14) {
+        p.v -= 13 * dt; p.shake = Math.max(p.shake, 0.25);
+        this.emit('scrape', { side });
+      }
+    }
+  }
+
+  respawn() {
+    const p = this.player;
+    let best = 0, room = -1;
+    for (let i = 0; i < this.route.lanes; i++) {
+      const x = this.track.laneX(i);
+      let r = 60;
+      for (const t of this.traffic) if (Math.abs(t.x - x) < 2 && t.s > p.s - 8) r = Math.min(r, Math.abs(t.s - p.s));
+      if (r > room) { room = r; best = x; }
+    }
+    p.x = best; p.vx = 0; p.v = 14; p.crash = 0; p.safe = 2.2;
+    this.emit('respawn');
+  }
+
+  crash(why) {
+    const p = this.player;
+    if (p.crash > 0 || p.safe > 0) return;
+    p.crash = 1.5; p.shake = 1; p.v *= 0.55; this.crashes++; this.combo = 0;
+    this.emit('crash', { why });
+  }
+
+  /* Pick the clearest line ahead. Used by rivals and by the test bot. */
+  bestLine(me, look) {
+    const SIDE = 5; /* m/s a bike can move across */
+    let best = me.x, low = 1e9;
+    for (let x = -this.edge + 0.2; x <= this.edge - 0.1; x += 0.4) {
+      let cost = Math.abs(x - me.x) * 0.55 + Math.abs(x) * 0.08;
+      const lo = Math.min(x, me.x), hi = Math.max(x, me.x);
+      for (const t of this.traffic) {
+        const gap = t.s - me.s, reach = (t.l + BIKE_L) / 2, side = (t.w + BIKE_W) / 2;
+        if (gap < -reach || gap > look + reach) continue;
+        const room = Math.max(0, gap - reach), clear = Math.abs(x - t.x) - side, shut = Math.max(0, me.v - t.v);
+        if (clear < 0.1) cost += 22 * (1.15 - room / look); else if (clear < 0.45) cost += 2;
+        /* Would we clip it on the way across? */
+        const inBand = Math.abs(me.x - t.x) < side, cross = inBand ? side - Math.abs(me.x - t.x) : Math.abs(x - me.x);
+        if (lo < t.x + side && hi > t.x - side && room < shut * (cross / SIDE + 0.12) + (inBand ? 0 : 0.2)) cost += inBand ? 6 : 30;
+      }
+      for (const it of this.items) {
+        if (it.s < me.s || it.type === 'coin' || it.type === 'vada') continue;
+        if (it.s > me.s + look) break;
+        if (Math.abs(x - it.x) < it.r + 0.5) cost += 6;
+      }
+      if (cost < low) { low = cost; best = x; }
+    }
+    return best;
+  }
+
+  moveRivals(dt) {
+    const p = this.player;
+    for (const r of this.rivals) {
+      const lead = r.s - p.s;
+      const ease = r.doneAt ? 0.7 : 1 - clamp((lead - 25) / 420, -0.1, 0.11) + Math.sin(this.time * 0.5 + r.wob) * 0.012;
+      const top = r.top * ease;
+      r.v = r.v < top ? Math.min(top, r.v + 9.2 * (1 - (r.v / top) ** 2 * 0.9) * dt) : Math.max(top, r.v - 9 * dt);
+      if ((r.think -= dt) <= 0) { r.think = 0.18 + this.rand() * 0.12; r.tx = this.bestLine(r, Math.max(16, r.v * 1.7)); }
+      const vx = clamp((r.tx - r.x) * 2.6, -5.4, 5.4);
+      r.vx += (vx - r.vx) * Math.min(1, dt * 7);
+      r.x = clamp(r.x + r.vx * dt, -this.edge, this.edge);
+      r.s += r.v * dt;
+      for (const t of this.traffic) {
+        const gap = t.s - r.s, reach = (t.l + BIKE_L) / 2, side = (t.w + BIKE_W) / 2;
+        if (Math.abs(r.x - t.x) > side) continue;
+        if (gap > 0 && gap < reach + Math.max(0, r.v - t.v) * 0.35) r.v = Math.max(t.v, r.v - 34 * dt);
+        if (Math.abs(gap) < reach) {
+          if (gap > reach - 2) { r.s = t.s - reach; r.v = Math.min(r.v, t.v); }
+          else r.x = t.x + Math.sign(r.x - t.x || 1) * side;
+        }
+      }
+    }
+    for (let i = 0; i < this.rivals.length; i++) for (let j = i + 1; j < this.rivals.length; j++) {
+      const a = this.rivals[i], b = this.rivals[j];
+      if (Math.abs(a.s - b.s) < 1.9 && Math.abs(a.x - b.x) < 0.85) {
+        const d = Math.sign(a.x - b.x || 1) * dt * 2.4; a.x += d; b.x -= d;
+      }
+    }
+  }
+
+  moveTraffic(dt) {
+    const T = this.traffic, p = this.player;
+    for (const t of T) {
+      let want = t.want;
+      for (const o of T) {
+        if (o === t || o.s <= t.s || Math.abs(o.x - t.x) > (o.w + t.w) / 2) continue;
+        const gap = o.s - t.s - (o.l + t.l) / 2;
+        if (gap < 12) want = Math.min(want, o.v * (gap < 4 ? 0.8 : 1));
+      }
+      t.v = toward(t.v, want, 6 * dt);
+      t.s += t.v * dt;
+      if ((t.wait -= dt) <= 0) {
+        t.wait = 5 + this.rand() * 10;
+        const to = t.lane + (this.rand() < 0.5 ? -1 : 1);
+        const free = to >= 0 && to < this.route.lanes && t.l < 6 &&
+          !T.some(o => o !== t && o.lane === to && Math.abs(o.s - t.s) < (o.l + t.l) / 2 + 8);
+        /* Never swerve into you with no time to react. */
+        const you = Math.abs(t.s - p.s) < 9 || (t.s > p.s && t.s - p.s < (p.v - t.v) * 0.9);
+        if (free && !you) { t.turn = Math.sign(to - t.lane); t.lane = to; }
+      }
+      const tx = this.track.laneX(t.lane);
+      if (t.turn) {
+        t.x += t.turn * 1.7 * dt;
+        if ((tx - t.x) * t.turn <= 0) t.turn = 0;
+      }
+    }
+    this.traffic = T.filter(t => t.s > p.s - BEHIND && t.s < p.s + AHEAD + 160);
+  }
+
+  hitTraffic() {
+    const p = this.player;
+    if (p.crash > 0) return;
+    for (const t of this.traffic) {
+      const ds = t.s - p.s, reach = (t.l + BIKE_L) / 2, side = (t.w + BIKE_W) / 2, dx = p.x - t.x;
+      const clear = Math.abs(dx) - side;
+      if (!t.passed && ds < 0) {
+        t.passed = true;
+        if (clear > 0 && clear < 0.85 && p.v - t.v > 7) {
+          this.nears++; this.combo++; this.comboT = 3;
+          p.boost = Math.min(1, p.boost + 0.09);
+          const c = 10 * Math.min(5, this.combo);
+          this.coins += c;
+          this.emit('near', { combo: this.combo, coins: c, kind: t.kind });
+        }
+      }
+      if (Math.abs(ds) >= reach || clear >= 0 || p.safe > 0) continue;
+      const deep = reach - Math.abs(ds), rel = p.v - t.v;
+      if (ds > 0 && deep < 1.5 && -clear > 0.16) {
+        if (rel > 9) { this.crash(t.kind); return; }
+        p.s = t.s - reach; p.v = Math.max(0, t.v * 0.9);
+        this.emit('bump');
+      } else {
+        const away = Math.sign(dx || 1);
+        p.x = clamp(t.x + away * (side + 0.02), -this.edge, this.edge);
+        if (Math.abs(p.x - t.x) < side - 0.1) { p.v = Math.min(p.v, t.v); p.s = Math.min(p.s, t.s - reach); }
+        p.vx = away * 3.2; p.v *= this.bike.tough ? 0.95 : 0.88; p.shake = Math.max(p.shake, 0.6); this.combo = 0;
+        this.emit('bump');
+      }
+    }
+  }
+
+  hitRivals() {
+    const p = this.player;
+    if (p.crash > 0) return;
+    for (const r of this.rivals) {
+      if (Math.abs(r.s - p.s) < 1.8 && Math.abs(r.x - p.x) < 0.75) {
+        const away = Math.sign(p.x - r.x || 1);
+        p.vx += away * 2.2; r.vx -= away * 2.2; p.x += away * 0.05; r.x -= away * 0.05;
+        if (!r.nudge || this.time - r.nudge > 0.5) { r.nudge = this.time; this.emit('bump'); p.shake = Math.max(p.shake, 0.3); }
+      }
+    }
+  }
+
+  hitItems() {
+    const p = this.player;
+    while (this.itemAt < this.items.length && this.items[this.itemAt].s < p.s - 4) this.itemAt++;
+    if (p.crash > 0) return;
+    for (let i = this.itemAt; i < this.items.length; i++) {
+      const it = this.items[i];
+      if (it.s > p.s + 3) break;
+      if (it.hit || Math.abs(it.s - p.s) > 1.4 || Math.abs(it.x - p.x) > it.r + 0.15) continue;
+      it.hit = true;
+      if (it.type === 'coin') { this.coins += 10; this.emit('coin', { at: it }); }
+      else if (it.type === 'vada') { p.boost = Math.min(1, p.boost + 0.4); this.emit('vada', { at: it }); }
+      else if (it.type === 'pothole') {
+        if (p.v < 8 || p.safe > 0) continue;
+        p.v *= this.bike.tough ? 0.94 : 0.8; p.slip = 0.45; p.shake = 0.9; this.combo = 0;
+        this.emit('pothole', { at: it });
+      } else if (p.v > 15) this.crash('barricade');
+      else { p.v *= 0.5; this.emit('bump'); }
+    }
+  }
+
+  checkFinish() {
+    const L = this.track.len;
+    for (const r of this.rivals) if (!r.doneAt && r.s >= L) { r.doneAt = this.time; this.finished.push(r); }
+    const p = this.player;
+    if (!p.doneAt && p.s >= L) {
+      p.doneAt = this.time; this.finished.push(p); this.phase = 'finish'; p.crash = 0;
+      this.place = this.finished.length;
+      this.emit('finish', { place: this.place });
+    }
+  }
+
+  rank() {
+    if (this.place) return this.place;
+    return 1 + this.rivals.filter(r => r.s > this.player.s).length;
+  }
+
+  results() {
+    const L = this.track.len;
+    const rows = [this.player, ...this.rivals].map(r => ({
+      name: r.name, you: !!r.isPlayer, time: r.doneAt || this.time + (L - r.s) / Math.max(15, r.top * 0.93 || 20),
+    }));
+    rows.sort((a, b) => a.time - b.time);
+    const place = rows.findIndex(r => r.you) + 1;
+    const share = [1, 0.65, 0.45, 0.25, 0.15, 0.1][place - 1];
+    const prize = Math.round(this.route.prize * share / 10) * 10;
+    return { rows, place, prize, coins: this.coins, nears: this.nears, crashes: this.crashes, time: this.player.doneAt, total: prize + this.coins };
+  }
+}

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<title>Mumbai Raftaar</title>
+<meta name="claude:search" content="Mumbai Raftaar is a 3D motorbike racing game for phones, set on six roads across Mumbai, Navi Mumbai and Thane. The player races five rival riders through live traffic of taxis, autos and buses, collects coins, and unlocks routes and bikes. Low-poly city scenes with red and yellow bus-board styling. An arcade traffic racer.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="Race a motorbike through Mumbai, Navi Mumbai and Thane.">
+<meta name="theme-color" content="#a3141a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Raftaar">
+<link rel="manifest" href="raftaar.webmanifest">
+<link rel="icon" href="icons/raftaar-192.png">
+<link rel="apple-touch-icon" href="icons/raftaar-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="boot">
+<canvas id="gl" aria-hidden="true"></canvas>
+
+<header data-view="home" class="logo" hidden><h1><span lang="mr">मुंबई</span> Raftaar</h1><p class="purse"><i class="coin"></i><b id="coins">0</b></p></header>
+<main class="panel" data-view="home" hidden>
+  <div class="pick">
+    <button id="prev" class="arrow" aria-label="Previous route"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button>
+    <div><p id="r-count"></p><p id="r-local" class="local" lang="mr"></p><h2 id="r-name"></h2></div>
+    <button id="next" class="arrow" aria-label="Next route"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button>
+  </div>
+  <p id="r-line" class="line"></p>
+  <ul class="facts"><li id="r-km"></li><li id="r-mood"></li><li id="r-prize"></li></ul>
+  <p id="r-best" class="best"></p>
+  <div class="acts"><button id="ride" class="go">Ride</button><button id="to-garage">Garage</button><button id="gear" class="sq" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg></button></div>
+</main>
+
+<header data-view="garage" class="logo" hidden><button id="b-back">Back</button><p class="purse"><i class="coin"></i><b id="coins2">0</b></p></header>
+<section class="panel" data-view="garage" hidden>
+  <div class="pick">
+    <button id="b-prev" class="arrow" aria-label="Previous bike"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button>
+    <div><p id="b-count"></p><h2 id="b-name"></h2></div>
+    <button id="b-next" class="arrow" aria-label="Next bike"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button>
+  </div>
+  <p id="b-blurb" class="line"></p><ul id="b-stats"></ul><div id="b-paint" role="group" aria-label="Paint"></div>
+  <div class="acts"><button id="b-act" class="go"></button></div>
+</section>
+
+<section id="hud" data-view="race" hidden>
+  <div class="top"><p class="pos"><b id="pos">1</b><span>of 6</span></p><div class="road"><div id="dots"></div><p><span id="clock">0:00.0</span><span id="cash">₹0</span></p></div><button id="stop" class="sq" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button></div>
+  <p id="lap"></p><p id="big" aria-live="polite"></p><p id="tip"></p><div id="pops"></div>
+  <p class="speed"><b id="kmh">0</b>km/h</p>
+  <div id="pad" data-dir="" role="group" aria-label="Steer"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></div>
+  <div class="thumbs"><button id="brake">Brake</button><button id="boost"><span>Boost</span><i><b id="fuel"></b></i></button></div>
+</section>
+<section id="pause" class="sheet" role="dialog" aria-label="Paused" hidden><div><h2>Chai break</h2><button id="resume" class="go">Keep riding</button><button id="again2">Start again</button><button id="quit">Quit race</button></div></section>
+
+<section data-view="end" class="sheet end" hidden><div>
+  <h2 id="e-place"></h2><p id="e-route"></p><ol id="e-rows"></ol><ul id="e-pay"></ul><p id="e-note"></p>
+  <div class="acts"><button id="e-next" class="go">Next route</button><button id="again">Race again</button><button id="e-home">Home</button></div>
+</div></section>
+
+<section id="settings" class="sheet" role="dialog" aria-label="Settings" hidden><div>
+  <h2>Settings</h2>
+  <p>Steering</p><div class="seg"><button data-set="steer:pad">Thumb pad</button><button data-set="steer:tilt">Tilt</button></div>
+  <p>Sound</p><div class="seg"><button data-set="sound:true">On</button><button data-set="sound:false">Off</button></div>
+  <p>Music</p><div class="seg"><button data-set="music:true">On</button><button data-set="music:false">Off</button></div>
+  <p>Graphics</p><div class="seg"><button data-set="quality:auto">Auto</button><button data-set="quality:low">Smooth</button><button data-set="quality:high">Sharp</button></div>
+  <button id="s-done" class="go">Done</button>
+</div></section>
+
+<div id="load" class="on"><b lang="mr">मुंबई</b><p id="loadname">Starting engine</p></div>
+<p id="toast" role="status"></p>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

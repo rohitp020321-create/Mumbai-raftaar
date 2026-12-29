@@ -1,0 +1,19 @@
+{
+  "name": "Mumbai Raftaar",
+  "short_name": "Raftaar",
+  "description": "Race a motorbike through Mumbai, Navi Mumbai and Thane.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#c4191f",
+  "theme_color": "#a3141a",
+  "categories": ["games"],
+  "lang": "en-IN",
+  "icons": [
+    { "src": "icons/raftaar-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/raftaar-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/raftaar-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
