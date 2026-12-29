@@ -4,4 +4,5 @@
 here=$(cd "$(dirname "$0")" && pwd)
 names=$(cat "$here"/../src/*.js | grep -oE 'THREE\.[A-Z][A-Za-z0-9]*' | sed 's/THREE\.//' | sort -u | paste -sd, -)
 echo "export { $names } from 'three';" > three-entry.js
-npx esbuild three-entry.js --bundle --minify --format=esm --legal-comments=inline --outfile="$here/three.js"
+# The target keeps it running on phones from 2021: iOS 15 is the first iPhone version with WebGL 2.
+npx esbuild three-entry.js --bundle --minify --format=esm --target=chrome87,safari15,firefox79 --legal-comments=inline --outfile="$here/three.js"

@@ -3,6 +3,9 @@
 A motorbike racing game for phones, set on six roads in Mumbai, Navi Mumbai and Thane.
 Race five rivals through live traffic, earn coins, buy a faster bike, open the next road.
 
+**[Play it in your browser](https://rohitp020321-create.github.io/sem3-study-bench/)**, on a phone or a computer.
+It needs iOS 15 or newer, or any browser from 2021 or later.
+
 ![The six routes](docs/routes.jpg)
 
 It is a plain web page: no accounts, no ads, no server. It installs from the browser, works
@@ -38,6 +41,11 @@ Sea Link; this is the only place to ride one there.
 ## Put it online
 
 The repository is the website. On GitHub: **Settings, Pages, Deploy from a branch, main, / (root)**.
+Whatever is on `main` goes live a minute or two later.
+
+If you rename the repository, the address changes with it and the old one stops working. Update it at the
+top of this file and in the `og:` lines of `index.html`, which make the picture card people see when the
+link is shared in WhatsApp and other chats. The picture is `docs/share.jpg`.
 
 ## Install it on a phone
 
