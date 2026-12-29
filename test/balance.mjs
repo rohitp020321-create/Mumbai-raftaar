@@ -42,6 +42,8 @@ export function runRace(route, bike, seed, rider = 'sharp') {
 
 const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
 const only = process.argv[2], top3 = {};
+/* The bike you can afford by each route. Fairness is judged on this one, so it gets more races: 8 is mostly luck. */
+const need = { marine: 'chai', palm: 'chai', sobo: 'tapori', sealink: 'tapori', ghodbunder: 'sahyadri', weh: 'sahyadri' };
 if (!only) {
   const all = await Promise.all(ROUTES.map(r => new Promise(ok => execFile(process.execPath, [fileURLToPath(import.meta.url), r.id], (bad, out, err) => ok({ bad, text: out + err })))));
   for (const r of all) process.stdout.write(r.text);
@@ -50,13 +52,12 @@ if (!only) {
 }
 for (const route of ROUTES.filter(r => r.id === only)) for (const rider of ['sharp', 'casual']) {
   const cells = BIKES.map(b => {
-    const r = Array.from({ length: 8 }, (_, i) => runRace(route, b, 100 + i, rider));
+    const r = Array.from({ length: rider === 'casual' && need[route.id] === b.id ? 24 : 8 }, (_, i) => runRace(route, b, 100 + i, rider));
     if (rider === 'casual') (top3[route.id] ||= {})[b.id] = r.filter(x => x.place <= 3).length / r.length;
     assert.ok(avg(r.map(x => x.time)) * 1.6 > Math.max(...r.map(x => x.time)), `nobody gets stuck on ${route.id}`);
     return `${avg(r.map(x => x.place)).toFixed(1)} ${avg(r.map(x => x.time)).toFixed(0)}s ${avg(r.map(x => x.crashes)).toFixed(1)}x ${(avg(r.map(x => x.close)) * 100).toFixed(0).padStart(3)}%`;
   });
-  console.log(`${route.id} ${rider}`.padEnd(18), cells.join('  |  '));
+  console.log(`${route.id} ${rider}`.padEnd(18), cells.join('  |  '), rider === 'casual' ? `  top 3 on the ${need[route.id]}: ${Math.round(top3[route.id][need[route.id]] * 100)}%` : '');
 }
 /* Every route must be winnable with a bike you can afford by then, and the last ones must ask for an upgrade. */
-const need = { marine: 'chai', palm: 'chai', sobo: 'tapori', sealink: 'tapori', ghodbunder: 'sahyadri', weh: 'sahyadri' };
 for (const [id, by] of Object.entries(top3)) assert.ok(by[need[id]] >= 0.35, `a casual rider can reach the top 3 on ${id} with the ${need[id]} (${by[need[id]]})`);

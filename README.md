@@ -23,6 +23,12 @@ offline, and keeps your progress on your own phone.
 - Finish in the **top 3** to open the next road.
 - **Squeeze past traffic** to earn coins and refill your boost. Several close passes in a row pay more.
 - A **vada pav** on the road is a big boost refill. Potholes slow you down. Barricades and buses win.
+- **Ride too wild and the police come after you.** Boost when they get close. Shake them off for ₹300, or get
+  caught and pay a ₹200 challan.
+- **Chase your ghost:** a see-through bike rides your best run on each road. Turn it off in Settings.
+- **Challenge a friend:** after a race, send your time as a link. Your friend gets the same bike, the same traffic
+  and your ghost to chase, even on a road they have not opened. The whole challenge travels inside the link, so
+  there is still no server.
 
 ## The roads
 
@@ -61,12 +67,17 @@ npm run stamp   # tells installed copies there is a new version; run it before e
 npm test        # bots race every road with every bike and check it stays fair
 ```
 
+A challenge only works if both phones build the same road. If you change roads, traffic, bikes or the race
+rules, raise the version number in `src/ghost.js` (`packDuel` and `readDuel`), so old links are refused
+instead of being unfair.
+
 To try it on your computer, serve the folder (`python3 -m http.server`) and open the address it prints.
 
 | | |
 |---|---|
 | `src/data.js` | Bikes, prices, rivals, roads, traffic mix, landmarks along the way. Start here. |
 | `src/sim.js`, `src/track.js` | Race rules and road shape. No graphics, so the tests can run them. |
+| `src/ghost.js` | Records a run, and reads and writes challenge links |
 | `src/world.js`, `src/models.js` | City scenery, bikes and vehicles |
 | `src/art.js`, `src/geo.js` | Drawn textures and signs, mesh builder |
 | `src/view.js` | Camera, weather, effects |

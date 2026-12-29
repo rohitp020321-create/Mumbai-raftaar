@@ -2,7 +2,7 @@
    Everything is served from one stamped cache, so a phone never mixes files from two versions.
    A new version downloads in the background and is used the next time the game opens.
    After changing any file run: node tools/stamp.mjs */
-const VERSION = "9ebfcb28bd";
+const VERSION = "dda1fb27da";
 const FILES = [
   "./index.html",
   "./style.css",
@@ -11,6 +11,7 @@ const FILES = [
   "./src/audio.js",
   "./src/data.js",
   "./src/geo.js",
+  "./src/ghost.js",
   "./src/input.js",
   "./src/main.js",
   "./src/models.js",
@@ -35,10 +36,23 @@ self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
+/* These two versions came before challenges, so they ignore a challenge link. When one of them has just been
+   replaced under an open challenge link, load the link again in the new version. */
+const NO_DUELS = ["raftaar-69745be0f1", "raftaar-9ebfcb28bd"];
+async function retry(keys) {
+  if (!keys.some(k => NO_DUELS.includes(k))) return;
+  for (const c of await self.clients.matchAll({ type: "window" })) {
+    const at = c.url.indexOf("#c=");
+    /* Not awaited: the page load waits for this worker to finish activating, so waiting for it here would hang both. */
+    if (at > 0) c.navigate("./?new" + c.url.slice(at)).catch(() => {});
+  }
+}
+
 /* Clear our own old copies, and what the study app that came before the game left behind.
    Anything else belongs to other sites on the same github.io name. */
 self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => /^(raftaar|bench)-/.test(k) && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => /^(raftaar|bench)-/.test(k) && k !== CACHE).map(k => caches.delete(k)))
+    .then(() => self.clients.claim()).then(() => retry(keys))));
 });
 
 self.addEventListener("fetch", e => {

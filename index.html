@@ -37,6 +37,7 @@
   <p id="r-line" class="line"></p>
   <ul class="facts"><li id="r-km"></li><li id="r-mood"></li><li id="r-prize"></li></ul>
   <p id="r-best" class="best"></p>
+  <button id="duel-open" class="dare" hidden></button>
   <div class="acts"><button id="ride" class="go">Ride</button><button id="to-garage">Garage</button><button id="gear" class="sq" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg></button></div>
 </main>
 
@@ -52,8 +53,10 @@
 </section>
 
 <section id="hud" data-view="race" hidden>
-  <div class="top"><p class="pos"><b id="pos">1</b><span>of 6</span></p><div class="road"><div id="dots"></div><p><span id="clock">0:00.0</span><span id="cash">₹0</span></p></div><button id="stop" class="sq" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button></div>
+  <div class="top"><p class="pos"><b id="pos">1</b><span>of 6</span></p><div class="road"><div id="dots"></div><p><span id="clock">0:00.0</span><span id="cash">₹0</span></p><p id="gap"></p></div><button id="stop" class="sq" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button></div>
+  <p id="tag"></p><div id="glow"></div>
   <p id="lap"></p><p id="big" aria-live="polite"></p><p id="tip"></p><div id="pops"></div>
+  <div id="cop" hidden><b>Police</b><span id="copgap"></span><i><b id="copleft"></b></i></div>
   <p class="speed"><b id="kmh">0</b>km/h</p>
   <div id="pad" data-dir="" role="group" aria-label="Steer"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></div>
   <div class="thumbs"><button id="brake">Brake</button><button id="boost"><span>Boost</span><i><b id="fuel"></b></i></button></div>
@@ -61,15 +64,27 @@
 <section id="pause" class="sheet" role="dialog" aria-label="Paused" hidden><div><h2>Chai break</h2><button id="resume" class="go">Keep riding</button><button id="again2">Start again</button><button id="quit">Quit race</button></div></section>
 
 <section data-view="end" class="sheet end" hidden><div>
-  <h2 id="e-place"></h2><p id="e-route"></p><ol id="e-rows"></ol><ul id="e-pay"></ul><p id="e-note"></p>
-  <div class="acts"><button id="e-next" class="go">Next route</button><button id="again">Race again</button><button id="e-home">Home</button></div>
+  <h2 id="e-place"></h2><p id="e-route"></p><p id="e-duel"></p><ol id="e-rows"></ol><ul id="e-pay"></ul><p id="e-note"></p>
+  <div class="acts"><button id="e-next" class="go">Next route</button><button id="dare" class="dare">Challenge a friend</button><button id="again">Race again</button><button id="e-home">Home</button></div>
 </div></section>
+
+<section id="duel" class="sheet" role="dialog" aria-labelledby="d-who" hidden><div>
+  <h2 id="d-who"></h2><p id="d-what"></p><p id="d-how">Same bike, same traffic. Chase their ghost and beat the time.</p>
+  <button id="d-go" class="go">Take it on</button><button id="d-no">No thanks</button>
+</div></section>
+
+<section id="send" class="sheet" role="dialog" aria-label="Challenge a friend" hidden><form id="f-form">
+  <h2>Challenge a friend</h2><p id="f-what"></p>
+  <label for="f-name">Your name, so they know who to beat</label><input id="f-name" maxlength="12" autocomplete="off" spellcheck="false" enterkeyhint="send">
+  <button id="f-send" class="go">Send challenge</button><button id="f-back" type="button">Back</button>
+</form></section>
 
 <section id="settings" class="sheet" role="dialog" aria-label="Settings" hidden><div>
   <h2>Settings</h2>
   <p>Steering</p><div class="seg"><button data-set="steer:pad">Thumb pad</button><button data-set="steer:tilt">Tilt</button></div>
   <p>Sound</p><div class="seg"><button data-set="sound:true">On</button><button data-set="sound:false">Off</button></div>
   <p>Music</p><div class="seg"><button data-set="music:true">On</button><button data-set="music:false">Off</button></div>
+  <p>Ghost</p><div class="seg"><button data-set="ghost:true">On</button><button data-set="ghost:false">Off</button></div>
   <p>Graphics</p><div class="seg"><button data-set="quality:auto">Auto</button><button data-set="quality:low">Smooth</button><button data-set="quality:high">Sharp</button></div>
   <button id="s-done" class="go">Done</button>
 </div></section>

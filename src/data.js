@@ -42,7 +42,7 @@ export const ROUTES = [
   {
     id: 'palm', view: [760, 0.45], name: 'Palm Beach Road', local: 'पाम बीच मार्ग', area: 'Navi Mumbai', plate: 'MH 43',
     from: 'Belapur', to: 'Vashi', mood: 'Sunrise, flamingos',
-    pace: 36.2, prize: 1400, lanes: 3, oncoming: true, gap: 50,
+    pace: 35.3, prize: 1400, lanes: 3, oncoming: true, gap: 50,
     mix: { hatch: 4, sedan: 3, suv: 3, auto: 2, nmmt: 2, tempo: 1 },
     potholes: 0.4, barricades: 0.4,
     sections: [
@@ -68,7 +68,7 @@ export const ROUTES = [
   {
     id: 'sealink', view: [1700, 0.14], name: 'Bandra-Worli Sea Link', local: 'वांद्रे-वरळी सागरी सेतू', area: 'Mumbai', plate: 'MH 02',
     from: 'Worli', to: 'Bandra', mood: 'Clear day, open sea',
-    pace: 41.2, prize: 2400, lanes: 4, oncoming: true, gap: 44,
+    pace: 40.3, prize: 2400, lanes: 4, oncoming: true, gap: 44,
     mix: { hatch: 4, sedan: 4, suv: 4, taxi: 2, bus: 1 },
     potholes: 0.1, barricades: 0.35,
     sections: [
@@ -80,7 +80,7 @@ export const ROUTES = [
   {
     id: 'ghodbunder', view: [1230, 0.4], name: 'Ghodbunder Road', local: 'घोडबंदर रोड', area: 'Thane', plate: 'MH 04',
     from: 'Majiwada', to: 'Gaimukh', mood: 'Green hills, low cloud',
-    pace: 40.8, prize: 3000, lanes: 3, oncoming: true, gap: 40, follow: true,
+    pace: 39.8, prize: 3000, lanes: 3, oncoming: true, gap: 40, follow: true,
     mix: { truck: 5, tanker: 3, auto: 3, tmt: 2, hatch: 3, suv: 2, tempo: 2 },
     potholes: 1.2, barricades: 0.8,
     sections: [

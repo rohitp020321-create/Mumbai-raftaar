@@ -1,4 +1,4 @@
-/* Race rules: player physics, rivals, traffic, hits, near misses, finish order.
+/* Race rules: player physics, rivals, traffic, police, hits, near misses, finish order.
    No rendering in here, so test/balance.mjs can run whole races in Node. */
 import { LANE } from './track.js';
 import { RIVALS } from './data.js';
@@ -13,6 +13,8 @@ export const KINDS = {
 };
 const BIKE_L = 2.0, BIKE_W = 0.7;
 const AHEAD = 420, BEHIND = 70, TRAFFIC_MAX = 30;
+/* A chase starts when wild riding fills the heat, lasts this many seconds, and pays or costs this many rupees. */
+export const CHASE = { near: 0.17, bump: 0.2, crash: 0.25, cool: 0.012, last: 17, grab: 1.4, reward: 300, fine: 200, most: 2 };
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -27,9 +29,12 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const toward = (v, to, by) => (v < to ? Math.min(to, v + by) : Math.max(to, v - by));
 
 export class Race {
-  constructor(track, bike, seed = Date.now()) {
+  constructor(track, bike, seed = Date.now(), { police = true } = {}) {
     this.track = track; this.route = track.route; this.bike = bike;
-    this.rand = rng(seed);
+    /* The road draws from its own stream, and each car from its own again, so the same seed puts the same
+       cars on the road however you ride. Challenges depend on this. */
+    this.seed = seed >>> 0; this.rand = rng(seed); this.road = rng(this.seed ^ 0x5bd1e995); this.slots = 0;
+    this.police = police; this.heat = 0; this.cop = null; this.chases = 0; this.cops = 0; this.trail = [];
     this.edge = track.half - 0.45;
     this.time = 0; this.phase = 'countdown'; this.count = 3.4;
     this.events = []; this.coins = 0; this.nears = 0; this.combo = 0; this.comboT = 0; this.crashes = 0;
@@ -76,23 +81,24 @@ export class Race {
     this.items = items; this.itemAt = 0;
   }
 
+  /* The next car due on this road. Always the same number of draws, whether or not it is used. */
+  slot() {
+    const r = this.road, id = ++this.slots, s = this.nextSpawn;
+    this.nextSpawn += this.route.gap * (0.55 + r() * 0.9);
+    const kind = this.bag[(r() * this.bag.length) | 0], K = KINDS[kind];
+    let lane = (r() * this.route.lanes) | 0;
+    if (r() < 0.6 && K.l > 6) lane = Math.min(lane, 1);
+    const v = K.v[0] + r() * (K.v[1] - K.v[0]);
+    return { kind, l: K.l, w: K.w, s, lane, x: this.track.laneX(lane) + (r() - 0.5) * 0.5, want: v, v, turn: 0, wait: 3 + r() * 9, tint: r(), passed: false, id, rand: rng(this.seed + id * 7919) };
+  }
+
   fillTraffic() {
-    const horizon = this.player.s + AHEAD;
-    while (this.nextSpawn < horizon && this.traffic.length < TRAFFIC_MAX) {
-      const s = this.nextSpawn;
-      this.nextSpawn += this.route.gap * (0.55 + this.rand() * 0.9);
-      const kind = this.bag[(this.rand() * this.bag.length) | 0], K = KINDS[kind];
-      let lane = (this.rand() * this.route.lanes) | 0;
-      if (K.l > 6 && this.rand() < 0.6) lane = Math.min(lane, 1);
-      const clash = this.traffic.some(t => t.lane === lane && Math.abs(t.s - s) < (t.l + K.l) / 2 + 9);
-      if (clash) continue;
-      const v = K.v[0] + this.rand() * (K.v[1] - K.v[0]);
-      this.traffic.push({
-        kind, l: K.l, w: K.w, s, lane, x: this.track.laneX(lane) + (this.rand() - 0.5) * 0.5,
-        want: v, v, turn: 0, wait: 3 + this.rand() * 9, tint: this.rand(), passed: false, id: ++this.ids || (this.ids = 1),
-      });
+    while (this.nextSpawn < this.player.s + AHEAD && this.traffic.length < TRAFFIC_MAX) {
+      const c = this.slot();
+      if (!this.traffic.some(t => t.lane === c.lane && Math.abs(t.s - c.s) < (t.l + c.l) / 2 + 9)) this.traffic.push(c);
     }
-    if (this.nextSpawn < this.player.s + AHEAD - 150) this.nextSpawn = this.player.s + AHEAD - 20;
+    /* Road full: let the cars due nearby go by, never drop one in close ahead. */
+    while (this.nextSpawn < this.player.s + AHEAD - 150) this.slot();
   }
 
   step(dt, input) {
@@ -107,7 +113,9 @@ export class Race {
     }
     this.time += dt;
     this.movePlayer(dt, input);
+    if (this.phase === 'race' && this.time >= this.trail.length + 1) this.trail.push([this.player.s, this.player.x]);
     this.moveRivals(dt);
+    this.moveCop(dt);
     this.moveTraffic(dt);
     this.fillTraffic();
     if (this.phase === 'race') { this.hitTraffic(dt); this.hitRivals(); this.hitItems(); }
@@ -171,7 +179,7 @@ export class Race {
   crash(why) {
     const p = this.player;
     if (p.crash > 0 || p.safe > 0) return;
-    p.crash = 1.5; p.shake = 1; p.v *= 0.55; this.crashes++; this.combo = 0;
+    p.crash = 1.5; p.shake = 1; p.v *= 0.55; this.crashes++; this.combo = 0; this.wild(CHASE.crash);
     this.emit('crash', { why });
   }
 
@@ -209,19 +217,7 @@ export class Race {
       const top = r.top * ease;
       r.v = r.v < top ? Math.min(top, r.v + 9.2 * (1 - (r.v / top) ** 2 * 0.9) * dt) : Math.max(top, r.v - 9 * dt);
       if ((r.think -= dt) <= 0) { r.think = 0.18 + this.rand() * 0.12; r.tx = this.bestLine(r, Math.max(16, r.v * 1.7)); }
-      const vx = clamp((r.tx - r.x) * 2.6, -5.4, 5.4);
-      r.vx += (vx - r.vx) * Math.min(1, dt * 7);
-      r.x = clamp(r.x + r.vx * dt, -this.edge, this.edge);
-      r.s += r.v * dt;
-      for (const t of this.traffic) {
-        const gap = t.s - r.s, reach = (t.l + BIKE_L) / 2, side = (t.w + BIKE_W) / 2;
-        if (Math.abs(r.x - t.x) > side) continue;
-        if (gap > 0 && gap < reach + Math.max(0, r.v - t.v) * 0.35) r.v = Math.max(t.v, r.v - 34 * dt);
-        if (Math.abs(gap) < reach) {
-          if (gap > reach - 2) { r.s = t.s - reach; r.v = Math.min(r.v, t.v); }
-          else r.x = t.x + Math.sign(r.x - t.x || 1) * side;
-        }
-      }
+      this.weave(r, dt);
     }
     for (let i = 0; i < this.rivals.length; i++) for (let j = i + 1; j < this.rivals.length; j++) {
       const a = this.rivals[i], b = this.rivals[j];
@@ -230,6 +226,60 @@ export class Race {
       }
     }
   }
+
+  /* Move a rival or the police towards r.tx, held up by whatever is in the way. */
+  weave(r, dt) {
+    const vx = clamp((r.tx - r.x) * 2.6, -5.4, 5.4);
+    r.vx += (vx - r.vx) * Math.min(1, dt * 7);
+    r.x = clamp(r.x + r.vx * dt, -this.edge, this.edge);
+    r.s += r.v * dt;
+    for (const t of this.traffic) {
+      const gap = t.s - r.s, reach = (t.l + BIKE_L) / 2, side = (t.w + BIKE_W) / 2;
+      if (Math.abs(r.x - t.x) > side) continue;
+      if (gap > 0 && gap < reach + Math.max(0, r.v - t.v) * 0.35) r.v = Math.max(t.v, r.v - 34 * dt);
+      if (Math.abs(gap) < reach) {
+        if (gap > reach - 2) { r.s = t.s - reach; r.v = Math.min(r.v, t.v); }
+        else r.x = t.x + Math.sign(r.x - t.x || 1) * side;
+      }
+    }
+  }
+
+  /* Wild riding: close passes, knocks and crashes. */
+  wild(by) {
+    if (!this.police || this.phase !== 'race' || this.cop || this.chases >= CHASE.most) return;
+    const was = this.heat; this.heat = Math.min(1, was + by);
+    if (was < 0.6 && this.heat >= 0.6 && this.heat < 0.95) this.emit('watched');
+  }
+
+  moveCop(dt) {
+    const p = this.player, c = this.cop;
+    if (!c) {
+      this.heat -= Math.sign(this.heat) * CHASE.cool * dt;
+      if (this.heat < 0.95 || this.phase !== 'race' || p.crash > 0 || p.safe > 0 || p.s < 350 || p.s > this.track.len - 850) return;
+      this.cop = { s: p.s - 42, x: p.x, v: p.v + 3, vx: 0, tx: p.x, think: 0, left: CHASE.last, grab: 0, done: 0 };
+      this.chases++; this.emit('chase'); return;
+    }
+    const gap = p.s - c.s;
+    if (c.done) { /* gives up and drops back */
+      c.v = Math.max(0, c.v - 13 * dt); c.vx = 0; c.s += c.v * dt; c.done += dt;
+      if (c.done > 5) this.cop = null;
+      return;
+    }
+    const top = gap < 7 ? Math.max(4, p.v + (gap - 0.4) * 1.6) : this.bike.top * (gap > 60 ? 1.17 : 1.07);
+    c.v = toward(c.v, top, (c.v < top ? 11 : 20) * dt);
+    if ((c.think -= dt) <= 0) { c.think = 0.2; c.tx = gap < 9 ? p.x + (p.x > 0 ? -1.15 : 1.15) : this.bestLine(c, Math.max(16, c.v * 1.7)); }
+    this.weave(c, dt);
+    const near = Math.abs(p.s - c.s) < 3.4 && Math.abs(p.x - c.x) < 2.3;
+    c.grab = near ? c.grab + dt : Math.max(0, c.grab - dt * 0.6); c.left -= dt;
+    if (c.grab > CHASE.grab) {
+      const fine = Math.min(CHASE.fine, this.coins);
+      this.coins -= fine; this.cops -= fine; this.combo = 0; p.v *= 0.55; p.shake = Math.max(p.shake, 0.5);
+      this.endChase('challan', { fine });
+    } else if (c.left <= 0 || p.s - c.s > 125 || this.phase !== 'race') {
+      this.coins += CHASE.reward; this.cops += CHASE.reward; this.endChase('shaken', { coins: CHASE.reward });
+    }
+  }
+  endChase(how, data) { this.cop.done = 0.001; this.heat = -0.3; this.emit(how, data); }
 
   moveTraffic(dt) {
     const T = this.traffic, p = this.player;
@@ -243,8 +293,8 @@ export class Race {
       t.v = toward(t.v, want, 6 * dt);
       t.s += t.v * dt;
       if ((t.wait -= dt) <= 0) {
-        t.wait = 5 + this.rand() * 10;
-        const to = t.lane + (this.rand() < 0.5 ? -1 : 1);
+        t.wait = 5 + t.rand() * 10;
+        const to = t.lane + (t.rand() < 0.5 ? -1 : 1);
         const free = to >= 0 && to < this.route.lanes && t.l < 6 &&
           !T.some(o => o !== t && o.lane === to && Math.abs(o.s - t.s) < (o.l + t.l) / 2 + 8);
         /* Never swerve into you with no time to react. */
@@ -269,7 +319,7 @@ export class Race {
       if (!t.passed && ds < 0) {
         t.passed = true;
         if (clear > 0 && clear < 0.85 && p.v - t.v > 7) {
-          this.nears++; this.combo++; this.comboT = 3;
+          this.nears++; this.combo++; this.comboT = 3; this.wild(CHASE.near);
           p.boost = Math.min(1, p.boost + 0.09);
           const c = 10 * Math.min(5, this.combo);
           this.coins += c;
@@ -287,7 +337,7 @@ export class Race {
         p.x = clamp(t.x + away * (side + 0.02), -this.edge, this.edge);
         if (Math.abs(p.x - t.x) < side - 0.1) { p.v = Math.min(p.v, t.v); p.s = Math.min(p.s, t.s - reach); }
         p.vx = away * 3.2; p.v *= this.bike.tough ? 0.95 : 0.88; p.shake = Math.max(p.shake, 0.6); this.combo = 0;
-        this.emit('bump');
+        this.emit('bump'); this.wild(CHASE.bump);
       }
     }
   }
@@ -349,6 +399,6 @@ export class Race {
     const place = rows.findIndex(r => r.you) + 1;
     const share = [1, 0.65, 0.45, 0.25, 0.15, 0.1][place - 1];
     const prize = Math.round(this.route.prize * share / 10) * 10;
-    return { rows, place, prize, coins: this.coins, nears: this.nears, crashes: this.crashes, time: this.player.doneAt, total: prize + this.coins };
+    return { rows, place, prize, coins: this.coins - this.cops, cops: this.cops, nears: this.nears, crashes: this.crashes, time: this.player.doneAt, total: prize + this.coins };
   }
 }

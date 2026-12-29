@@ -32,7 +32,15 @@ export function startEngine(kind) {
   const w = noise(), wf = ctx.createBiquadFilter(); wf.type = 'bandpass'; wf.frequency.value = 700; wf.Q.value = 0.5; const wv = gain(0, out); w.connect(wf); wf.connect(wv); w.start();
   engine = { oscs, low, vol, lfo, w, wf, wv, base: { commuter: 58, street: 62, classic: 40, sport: 78 }[kind], gear: 0 };
 }
-export function stopEngine() { if (!engine) return; const e = engine; engine = null; e.vol.gain.setTargetAtTime(0, ctx.currentTime, 0.08); e.wv.gain.setTargetAtTime(0, ctx.currentTime, 0.08); setTimeout(() => { for (const [o] of e.oscs) o.stop(); e.lfo.stop(); e.w.stop(); }, 500); }
+/* Two-tone police siren. near: 0 is silent, 1 is right behind you. */
+let siren;
+export function sirenAt(near) {
+  if (!ctx) return; const t = ctx.currentTime;
+  if (near <= 0) { if (siren) { const s = siren; siren = null; s.vol.gain.setTargetAtTime(0, t, 0.12); setTimeout(() => { s.o.stop(); s.l.stop(); }, 700); } return; }
+  if (!siren) { const vol = gain(0, out), low = ctx.createBiquadFilter(), o = ctx.createOscillator(), l = ctx.createOscillator(); low.type = 'lowpass'; low.frequency.value = 1500; low.connect(vol); o.type = 'square'; o.frequency.value = 780; l.type = 'square'; l.frequency.value = 1.1; l.connect(gain(150, o.frequency)); o.connect(low); o.start(); l.start(); siren = { o, l, vol }; }
+  siren.vol.gain.setTargetAtTime(0.02 + 0.075 * near * near, t, 0.12);
+}
+export function stopEngine() { sirenAt(0); if (!engine) return; const e = engine; engine = null; e.vol.gain.setTargetAtTime(0, ctx.currentTime, 0.08); e.wv.gain.setTargetAtTime(0, ctx.currentTime, 0.08); setTimeout(() => { for (const [o] of e.oscs) o.stop(); e.lfo.stop(); e.w.stop(); }, 500); }
 export function engineAt(v, top, boost, alive) {
   if (!engine) return; const e = engine, t = ctx.currentTime, u = Math.min(1.25, v / top), g = [0, 0.16, 0.32, 0.52, 0.76];
   let k = 0; while (k < 4 && u > g[k + 1]) k++; const span = (g[k + 1] || 1.15) - g[k], rpm = 0.42 + 0.58 * Math.min(1.1, (u - g[k]) / span) + (k === 0 ? 0 : 0.12), f = e.base * (0.7 + rpm * 1.5) * (boost ? 1.12 : 1);
@@ -51,6 +59,7 @@ const FX = {
   near: big => { burst(0.28, 900, 0.3, { type: 'bandpass' }); const f = big ? 270 : 390; for (const at of big ? [0.02] : [0.02, 0.17]) for (const m of [1, 1.26]) tone(f * m, big ? 0.45 : 0.12, { type: 'sawtooth', v: 0.07, at }); },
   bump: () => { tone(130, 0.16, { v: 0.5, to: 50 }); burst(0.12, 1600, 0.25); }, scrape: () => burst(0.09, 3200, 0.1, { type: 'bandpass' }),
   pothole: () => { tone(95, 0.22, { v: 0.7, to: 34 }); burst(0.1, 500, 0.4); }, crash: () => { burst(0.9, 1500, 0.7); tone(110, 0.5, { v: 0.7, to: 30 }); for (const at of [0.12, 0.3, 0.44]) burst(0.12, 3500, 0.22, { type: 'bandpass', at }); },
+  challan: () => { for (const at of [0, 0.16]) tone(1900, 0.13, { type: 'square', v: 0.09, to: 2100, at }); tone(196, 0.5, { type: 'sawtooth', v: 0.2, to: 98, at: 0.3 }); },
   win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.26, { type: 'triangle', v: 0.26, at: i * 0.12 })), lose: () => [392, 349, 311].forEach((f, i) => tone(f, 0.32, { type: 'triangle', v: 0.2, at: i * 0.18 })), tap: () => tone(620, 0.05, { type: 'triangle', v: 0.12 }),
 };
 export function fx(name, arg) { if (ctx && ctx.state === 'running' && on.sound) FX[name]?.(arg); }

@@ -4,7 +4,7 @@ import { World, materials, bindAtlas, haloMat, ENV } from './world.js';
 import { makeBike, makeVehicle, makeItems } from './models.js';
 import { Track, LANE } from './track.js';
 import { Race } from './sim.js';
-import { BIKES, RIVALS } from './data.js';
+import { RIVALS } from './data.js';
 
 const VARIANTS = 3, SPARKS = 90, LIGHTS = 170;
 const lerp = (a, b, t) => a + (b - a) * t, damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
@@ -85,8 +85,12 @@ export class View {
     this.me = this.makeRider({ kind: bike.kind, paint: colour, jacket: '#2b2f38', helmet: '#f7f3ea', plateText: 'MH 01|BR 0007' }); bindAtlas();
   }
 
-  startRace(bike, seed) {
-    this.clearRace(); this.race = new Race(this.track, bike, seed); this.mode = 'race'; this.camT = 0; this.sway = this.race.player.x; this.shake = 0; this.crashT = 0;
+  /* ghost: { run, kind } is a recorded ride to draw see-through. It never touches anything. */
+  startRace(bike, seed, { ghost = null, police = true } = {}) {
+    this.clearRace(); this.race = new Race(this.track, bike, seed, { police }); this.chase = ghost; this.tag = null;
+    if (!this.cop) { this.cop = this.makeRider({ kind: 'classic', paint: '#f7f5ef', jacket: '#b8995c', helmet: '#f7f5ef', plateText: 'MH 01|POLICE 100' }); bindAtlas(); } this.cop.visible = false;
+    if (ghost && this.shade?.kind !== ghost.kind) { if (this.shade) { this.shade.o.removeFromParent(); this.shade.o.traverse(o => o.geometry?.dispose()); } const o = this.makeRider({ kind: ghost.kind, paint: '#7fd8ff', jacket: '#d8f3ff', helmet: '#ffffff', plateText: 'MH 01|GHOST' }); this.shade = { o, kind: ghost.kind }; bindAtlas(); }
+    if (this.shade) this.shade.o.visible = false; this.mode = 'race'; this.camT = 0; this.sway = this.race.player.x; this.shake = 0; this.crashT = 0;
     if (!this.foes) { this.foes = RIVALS.map((r, i) => this.makeRider({ ...r, plateText: `MH 0${i + 1}|${r.name.slice(0, 2).toUpperCase()} ${1100 + i * 1371}` })); bindAtlas(); }
     for (const f of this.foes) f.visible = true;
     this.drawn = this.race.items.map(it => { const o = this.items[it.type].clone(), p = this.track.pos(it.s, it.x, it.type === 'coin' ? 0.75 : it.type === 'vada' ? 0.8 : 0); o.position.set(p.x, p.y, p.z); o.rotation.set(0, -p.h, 0); o.visible = false; this.scene.add(o); return { o, it, y: p.y }; });
@@ -94,7 +98,7 @@ export class View {
   }
   clearRace() {
     for (const o of this.live.values()) this.give(o); this.live.clear(); for (const d of this.drawn || []) d.o.removeFromParent(); this.drawn = [];
-    if (this.foes) for (const f of this.foes) f.visible = false; if (!this.race && this.oncoming) return; this.race = null;
+    for (const f of [...(this.foes || []), this.cop, this.shade?.o]) if (f) f.visible = false; this.tag = null; if (!this.race && this.oncoming) return; this.race = null;
     if (this.me) { const u = this.me.userData.rider; u.position.set(0, 0, 0); u.rotation.set(0, 0, 0); }
   }
   home(mode) { this.clearRace(); this.mode = mode; }
@@ -110,6 +114,7 @@ export class View {
     if (e.type === 'coin') go(p, 5, '#ffd23e', 2, 0.07); else if (e.type === 'vada') go(p, 14, '#ffb03a', 3, 0.1);
     else if (e.type === 'scrape' && Math.random() < 0.5) go(p, 3, '#ffcf6a', 2, 0.05, 2); else if (e.type === 'bump') go(p, 7, '#ffd98a', 3, 0.06);
     else if (e.type === 'pothole') go(p, 12, this.track.route.wet ? '#a9b9c2' : '#a08c70', 3, 0.1); else if (e.type === 'crash') { this.crashT = 0; go(p, 34, '#ffcf6a', 6, 0.09, 5); }
+    else if (e.type === 'shaken') go(p, 16, '#ffd23e', 3, 0.08); else if (e.type === 'challan') go(p, 10, '#f7f5ef', 3, 0.05);
     else if (e.type === 'finish' && e.place <= 3) for (const c of ['#ff9a14', '#ffcf2a', '#ff7a1a']) { const q = this.me.position.clone().addScaledVector(f, 7); q.y += 3.4; go(q, 28, c, 7, 0.13, 4); }
   }
   fwd(o) { const h = this.track.at(o.s, this.q).h; return new THREE.Vector3(Math.sin(h), 0, -Math.cos(h)); }
@@ -137,6 +142,18 @@ export class View {
       sh(this.track.pos(p.s, p.x, 0, this.q), 1.0, 2.7, this.q.h); if (night || p.braking) light(this.me.position, 0, 0.95, 0.9, this.q.h, p.braking ? 2.4 : 1.3, 1, 0.12, 0.06);
       if (p.boosting) for (const x of [-0.06, 0.06]) light(this.me.position, 0.22 + x, 0.42, 0.95, this.q.h, 1.5 + Math.random(), 0.35, 0.6, 1);
       race.rivals.forEach((r, i) => { const o = this.foes[i], d = r.s - p.s; o.visible = d > -40 && d < 620; if (!o.visible) return; this.ride(o, r, dt); this.clear(o, r, 0.9, 0.45, dt); sh(this.track.pos(r.s, r.x, 0, this.q), 1.0, 2.7, this.q.h); if (night) light(o.position, 0, 0.95, 0.9, this.q.h, 1.2, 1, 0.12, 0.06); });
+
+      const c = race.cop, k = this.cop; k.visible = !!c && c.s - p.s > -40;
+      if (k.visible) { /* red one side, blue the other, taking turns */
+        this.ride(k, c, dt); this.clear(k, c, 0.9, 0.05, dt); sh(this.track.pos(c.s, c.x, 0, this.q), 1.0, 2.7, this.q.h);
+        if (!c.done) { const left = calm.matches || this.t % 0.7 < 0.35, size = night ? 4.6 : 3.6; if (left) light(k.position, -0.26, 1.3, 0.6, this.q.h, size, 1, 0.1, 0.08); if (!left || calm.matches) light(k.position, 0.26, 1.3, 0.6, this.q.h, size, 0.15, 0.35, 1); }
+      }
+      if (this.chase) {
+        const g = this.chase.run.at(race.time, this.gq ||= {}), o = this.shade.o, d = g.s - p.s; this.tag = null;
+        /* Out of the way when it is on top of you or behind you, where it would only block the view. */
+        o.visible = d > -1.5 && d < 520 && g.s < T.len + 120 && !(d < 1.6 && Math.abs(g.x - p.x) < 0.8);
+        if (o.visible) { this.ride(o, g, dt); this.veil(o, d < 3 ? 3 : 2); light(o.position, 0, 0.95, 0.9, this.q.h, 1.7, 0.35, 0.8, 1); this.tag = o.position; }
+      }
 
       const seen = new Set();
       for (const t of race.traffic) {
@@ -183,6 +200,9 @@ export class View {
     this.roll = damp(this.roll, (p.crash > 0 ? 0 : p.vx * 0.0085 + k * 0.004), 5, dt); cam.position.copy(this.at); cam.up.set(0, 1, 0); cam.lookAt(this.look); if (!calm.matches) cam.rotateZ(-this.roll);
     fov = 60 + Math.min(18, u * 14) + (p.boosting ? 9 : 0); this.fov = damp(this.fov, fov, 4, dt); this.frame(this.fov);
   }
+
+  /* Where a point just above a rider's head lands on the screen, in CSS pixels. */
+  screenAt(p) { V.copy(p); V.y += 1.95; V.project(this.cam); return V.z > 1 ? null : [(V.x + 1) / 2 * this.w, (1 - V.y) / 2 * this.h]; }
 
   weather(dt) {
     const p = this.race?.player, v = p && !p.crash ? p.v : 0;
