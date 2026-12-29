@@ -37,7 +37,7 @@ addEventListener('popstate', () => {
 });
 /* Tilt riders hardly touch the screen, so keep it from dimming mid-race. */
 let lock = null;
-async function awake(on) { try { if (on && (!lock || lock.released)) lock = (await navigator.wakeLock?.request('screen')) ?? null; else if (!on && lock) { const l = lock; lock = null; await l.release(); } } catch { /* not supported, or battery saver */ } }
+async function awake(on) { if (window.top !== window) return; try { if (on && (!lock || lock.released)) lock = (await navigator.wakeLock?.request('screen')) ?? null; else if (!on && lock) { const l = lock; lock = null; await l.release(); } } catch { /* not supported, or battery saver */ } }
 
 /* ---------- home ---------- */
 let loadT;
@@ -75,7 +75,7 @@ function ride() {
   if (matchMedia('(pointer:coarse)').matches && !document.fullscreenElement) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
   loadWorld(shown, () => {
     releaseAll(); deep(true); awake(true); clearTimeout(tipT); race = view.startRace(bikeOf(save.bike)); passed = 0; paused = false; endT = 0; audio.startEngine(bikeOf(save.bike).kind); audio.startMusic(); $('pops').textContent = ''; $('lap').textContent = ''; $('big').textContent = '';
-    $('dots').innerHTML = race.rivals.map(r => `<i style="--c:${r.paint}"></i>`).join('') + '<i class="me"></i>'; $('tip').textContent = save.races < 2 ? `${save.steer === 'tilt' ? 'Tilt to steer.' : matchMedia('(hover:hover) and (pointer:fine)').matches ? 'Arrow keys steer and brake, Space boosts.' : 'Slide your left thumb to steer. Hold Boost to go faster.'} Squeeze past traffic to refill it.` : ''; $('pad').classList.toggle('off', save.steer === 'tilt'); show('race');
+    $('dots').innerHTML = race.rivals.map(r => `<i style="--c:${r.paint}"></i>`).join('') + '<i class="me"></i>'; $('tip').textContent = save.races < 2 ? `${save.steer === 'tilt' ? 'Tilt to steer.' : matchMedia('(any-pointer:coarse)').matches ? 'Slide your left thumb to steer. Hold Boost to go faster.' : 'Arrow keys steer and brake, Space boosts.'} Squeeze past traffic to refill it.` : ''; $('pad').classList.toggle('off', save.steer === 'tilt'); show('race');
   });
 }
 function pop(text, kind = '') { const e = document.createElement('p'); e.textContent = text; e.className = kind; $('pops').prepend(e); while ($('pops').children.length > 3) $('pops').lastChild.remove(); setTimeout(() => e.remove(), 1200); }
