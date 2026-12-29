@@ -2,7 +2,7 @@
    Everything is served from one stamped cache, so a phone never mixes files from two versions.
    A new version downloads in the background and is used the next time the game opens.
    After changing any file run: node tools/stamp.mjs */
-const VERSION = "69745be0f1";
+const VERSION = "f6cc921cf7";
 const FILES = [
   "./index.html",
   "./style.css",
@@ -35,7 +35,7 @@ self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
-/* Clear our own old copies, and what the study app that used to live at this address left behind.
+/* Clear our own old copies, and what the study app that came before the game left behind.
    Anything else belongs to other sites on the same github.io name. */
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => /^(raftaar|bench)-/.test(k) && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
