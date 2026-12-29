@@ -1,0 +1,9 @@
+{
+  "name": "mumbai-raftaar",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "stamp": "node tools/stamp.mjs",
+    "test": "node tools/stamp.mjs --check && node test/balance.mjs"
+  }
+}

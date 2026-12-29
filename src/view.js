@@ -1,0 +1,197 @@
+/* Draws a race: riders, traffic, pickups, camera, weather and sparks. */
+import * as THREE from '../vendor/three.js';
+import { World, materials, bindAtlas, haloMat, ENV } from './world.js';
+import { makeBike, makeVehicle, makeItems } from './models.js';
+import { Track, LANE } from './track.js';
+import { Race } from './sim.js';
+import { BIKES, RIVALS } from './data.js';
+
+const VARIANTS = 3, SPARKS = 90, LIGHTS = 170;
+const lerp = (a, b, t) => a + (b - a) * t, damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+export class View {
+  constructor(canvas) {
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    r.outputColorSpace = THREE.SRGBColorSpace; r.sortObjects = true;
+    this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(62, 1, 0.12, 2400); this.scene.add(this.cam);
+    this.templates = {}; this.pool = {}; this.live = new Map(); this.t = 0; this.mode = 'home'; this.ratio = 2; this.panel = { x: 0, y: 0 };
+    this.at = new THREE.Vector3(); this.look = new THREE.Vector3(); this.q = {}; this.roll = 0; this.fov = 62; this.shake = 0; this.slow = 0; this.frames = 0;
+    const m = materials(); this.items = makeItems(m.solid);
+
+    const shadow = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: m.dot, color: '#000', transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }), 64);
+    shadow.frustumCulled = false; shadow.renderOrder = 1; this.shadow = shadow; this.scene.add(shadow);
+
+    this.sparks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#fff' }), SPARKS);
+    this.sparks.frustumCulled = false; this.bits = Array.from({ length: SPARKS }, () => ({ l: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), s: 0.1 })); this.bit = 0;
+    for (let i = 0; i < SPARKS; i++) this.sparks.setColorAt(i, new THREE.Color('#fff')); this.scene.add(this.sparks);
+
+    const g = new THREE.BufferGeometry(), attr = (n, k) => { const a = new THREE.BufferAttribute(new Float32Array(LIGHTS * k), k); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, a); return a; };
+    this.lp = attr('position', 3); this.lc = attr('color', 3); this.ls = attr('size', 1); this.lightMat = haloMat(m.dot, 1);
+    this.lights = new THREE.Points(g, this.lightMat); this.lights.frustumCulled = false; this.lights.renderOrder = 6; this.scene.add(this.lights);
+
+    const lines = (n, col, o) => { const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3).setUsage(THREE.DynamicDrawUsage)); const l = new THREE.LineSegments(b, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: o, depthWrite: false, fog: false })); l.frustumCulled = false; l.renderOrder = 8; l.visible = false; return l; };
+    this.rain = lines(420, '#dfe9f0', 0.32); this.scene.add(this.rain); this.drops = Array.from({ length: 420 }, () => [Math.random() * 30, Math.random() * 14, Math.random() * 40]);
+    this.streaks = lines(44, '#ffffff', 0); this.cam.add(this.streaks); this.wind = Array.from({ length: 44 }, () => { const a = Math.random() * 6.3, d = 1.7 + Math.random() * 2.6; return [Math.cos(a) * d, Math.sin(a) * d, -Math.random() * 26]; });
+    /* pool of light from your own headlamp */
+    this.beam = new THREE.Mesh(new THREE.PlaneGeometry(6, 17).rotateX(-Math.PI / 2).translate(0, 0, -10), new THREE.MeshBasicMaterial({ map: m.dot, color: '#fff0c8', transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })); this.beam.renderOrder = 3; this.scene.add(this.beam);
+    this.resize();
+  }
+
+  resize() {
+    const w = innerWidth, h = innerHeight; this.w = w; this.h = h;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.ratio)); this.renderer.setSize(w, h, false);
+    this.cam.aspect = w / h; this.frame(this.fov);
+    this.lightMat.uniforms.scale.value = h * 0.55 * this.renderer.getPixelRatio();
+  }
+  /* fov is what you see across a landscape phone; portrait opens up vertically instead. */
+  frame(fov) {
+    const a = this.w / this.h, c = this.cam;
+    c.fov = a >= 1.2 ? fov * 0.92 : Math.min(92, 2 * Math.atan(Math.tan(fov * 0.42 * Math.PI / 180) / Math.max(0.5, a)) * 180 / Math.PI);
+    const { x, y } = this.panel; if (x || y) c.setViewOffset(this.w, this.h, -x * this.w, y * this.h, this.w, this.h); else c.clearViewOffset();
+    c.updateProjectionMatrix();
+  }
+  setQuality(q) { this.quality = q; this.ratio = q === 'low' ? 1 : 2; this.resize(); }
+
+  loadRoute(route) {
+    if (this.world?.route === route) return;
+    this.clearRace(); this.world?.dispose();
+    this.track = new Track(route); this.world = new World(this.track); this.scene.add(this.world.group);
+    const e = ENV[route.id]; this.scene.fog = new THREE.Fog(e.fog[0], e.fog[1], e.fog[2]); this.env = e;
+    if (this.world.haloMat) this.world.haloMat.uniforms.scale = this.lightMat.uniforms.scale;
+    this.lightMat.uniforms.power.value = 0.25 + e.night * 0.75; this.rain.visible = !!e.rain; this.beam.visible = e.night > 0.3;
+    for (const k of new Set([...Object.keys(route.mix), 'hatch', 'sedan', 'suv'])) for (let v = 0; v < VARIANTS; v++) this.template(k, v);
+    const r = Math.random; for (const c of this.oncoming || []) this.give(c.o); this.oncoming = [];
+    if (route.oncoming) { const kinds = Object.keys(route.mix); for (let i = 0; i < 13; i++) this.oncoming.push({ o: this.take(kinds[(r() * kinds.length) | 0], (r() * VARIANTS) | 0), s: i * 62, x: this.world.HW * 2 + 1.8 + (((r() * route.lanes) | 0) - (route.lanes - 1) / 2) * LANE, v: 11 + r() * 6 }); }
+    if (this.bikeSpec) this.setBike(...this.bikeSpec); bindAtlas(); this.warm();
+  }
+  /* Send every block and vehicle to the GPU now, so nothing stutters mid-race. */
+  warm() {
+    const parked = Object.values(this.templates).filter(o => !o.parent), all = []; for (const o of parked) this.scene.add(o); this.veil(parked[0], 2);
+    this.scene.traverse(o => { if (o.isMesh && o.frustumCulled) { all.push([o, o.visible]); o.frustumCulled = false; o.visible = true; } });
+    this.renderer.render(this.scene, this.cam); for (const [o, v] of all) { o.frustumCulled = true; o.visible = v; } this.veil(parked[0], 0); for (const o of parked) o.removeFromParent();
+  }
+  template(kind, v) { const p = this.track.route.plate, k = `${kind}${v}${p}`, m = materials(); return this.templates[k] || (this.templates[k] = makeVehicle(kind, v, p, m.solid, m.sign)); }
+  take(kind, v) { const k = `${kind}${v}${this.track.route.plate}`, o = this.pool[k]?.pop() || this.template(kind, v).clone(); o.userData.key = k; o.visible = true; this.scene.add(o); return o; }
+  give(o) { o.visible = false; this.veil(o, 0); (this.pool[o.userData.key] ||= []).push(o); }
+  /* 0 is solid, 3 is nearly clear. */
+  veil(o, n) { const u = o.userData; if ((u.veil || 0) === n) return; if (!n) u.fade = 0; u.veil = n; const m = materials(), to = n ? m.ghost[n - 1] : m; o.traverse(q => { if (q.isMesh) q.material = q.material.map ? to.sign : to.solid; }); }
+  /* Fade whatever sits between the camera and your bike: a rival on your tail, a bus you just cut in front of. */
+  clear(o, r, half, wide, dt) { const p = this.race.player, d = r.s - p.s, on = this.race.phase !== 'countdown' && d - half < -0.9 && d + half > -6.6 && Math.abs(r.x - this.sway) < wide + 0.55, u = o.userData; u.fade = damp(u.fade || 0, on ? 3 : 0, 15, dt); this.veil(o, Math.round(u.fade)); }
+
+  makeRider(spec) { const m = materials(), b = makeBike(spec, m.solid, m.sign); b.rotation.order = 'YXZ'; this.scene.add(b); return b; }
+  setBike(bike, colour) {
+    this.bikeSpec = [bike, colour]; if (this.me) { this.me.removeFromParent(); this.me.traverse(o => o.geometry?.dispose()); }
+    this.me = this.makeRider({ kind: bike.kind, paint: colour, jacket: '#2b2f38', helmet: '#f7f3ea', plateText: 'MH 01|BR 0007' }); bindAtlas();
+  }
+
+  startRace(bike, seed) {
+    this.clearRace(); this.race = new Race(this.track, bike, seed); this.mode = 'race'; this.camT = 0; this.sway = this.race.player.x; this.shake = 0; this.crashT = 0;
+    if (!this.foes) { this.foes = RIVALS.map((r, i) => this.makeRider({ ...r, plateText: `MH 0${i + 1}|${r.name.slice(0, 2).toUpperCase()} ${1100 + i * 1371}` })); bindAtlas(); }
+    for (const f of this.foes) f.visible = true;
+    this.drawn = this.race.items.map(it => { const o = this.items[it.type].clone(), p = this.track.pos(it.s, it.x, it.type === 'coin' ? 0.75 : it.type === 'vada' ? 0.8 : 0); o.position.set(p.x, p.y, p.z); o.rotation.set(0, -p.h, 0); o.visible = false; this.scene.add(o); return { o, it, y: p.y }; });
+    return this.race;
+  }
+  clearRace() {
+    for (const o of this.live.values()) this.give(o); this.live.clear(); for (const d of this.drawn || []) d.o.removeFromParent(); this.drawn = [];
+    if (this.foes) for (const f of this.foes) f.visible = false; if (!this.race && this.oncoming) return; this.race = null;
+    if (this.me) { const u = this.me.userData.rider; u.position.set(0, 0, 0); u.rotation.set(0, 0, 0); }
+  }
+  home(mode) { this.clearRace(); this.mode = mode; }
+
+  spray(p, n, colour, speed, size, up = 3) {
+    const c = new THREE.Color(colour);
+    for (let i = 0; i < n; i++) { const b = this.bits[this.bit], a = Math.random() * 6.3; b.l = 0.35 + Math.random() * 0.5; b.p.copy(p); b.v.set(Math.cos(a) * speed * Math.random(), up * (0.4 + Math.random()), Math.sin(a) * speed * Math.random()); b.s = size * (0.5 + Math.random()); this.sparks.setColorAt(this.bit, c); this.bit = (this.bit + 1) % SPARKS; }
+    this.sparks.instanceColor.needsUpdate = true;
+  }
+  event(e) {
+    const p = this.me.position.clone(); p.y += 0.4; const f = this.fwd(this.race.player), v = this.race.player.v;
+    const go = (...a) => { const at = this.bit; this.spray(...a); for (let i = 0; i < a[1]; i++) this.bits[(at + i) % SPARKS].v.addScaledVector(f, v * 0.8); };
+    if (e.type === 'coin') go(p, 5, '#ffd23e', 2, 0.07); else if (e.type === 'vada') go(p, 14, '#ffb03a', 3, 0.1);
+    else if (e.type === 'scrape' && Math.random() < 0.5) go(p, 3, '#ffcf6a', 2, 0.05, 2); else if (e.type === 'bump') go(p, 7, '#ffd98a', 3, 0.06);
+    else if (e.type === 'pothole') go(p, 12, this.track.route.wet ? '#a9b9c2' : '#a08c70', 3, 0.1); else if (e.type === 'crash') { this.crashT = 0; go(p, 34, '#ffcf6a', 6, 0.09, 5); }
+    else if (e.type === 'finish' && e.place <= 3) for (const c of ['#ff9a14', '#ffcf2a', '#ff7a1a']) { const q = this.me.position.clone().addScaledVector(f, 7); q.y += 3.4; go(q, 28, c, 7, 0.13, 4); }
+  }
+  fwd(o) { const h = this.track.at(o.s, this.q).h; return new THREE.Vector3(Math.sin(h), 0, -Math.cos(h)); }
+
+  /* Stand a bike on the road, leaning into the turn. */
+  ride(o, r, dt, grip = 1) {
+    const p = this.track.pos(r.s, r.x, 0, this.q); o.position.set(p.x, p.y, p.z);
+    const want = -Math.max(-0.75, Math.min(0.75, (r.vx || 0) * 0.062 * grip + p.k * r.v * r.v * 0.035)); o.userData.lean = damp(o.userData.lean || 0, want, 9, dt);
+    o.rotation.set(Math.atan(p.slope), -p.h - (r.vx || 0) / Math.max(12, r.v) * 0.55, o.userData.lean); const u = o.userData; u.wf.rotation.x -= r.v * dt / 0.31; u.wr.rotation.x = u.wf.rotation.x;
+  }
+
+  update(dt, input) {
+    this.t += dt; const { track: T, race } = this; if (!T) return [];
+    let ev = [], n = 0, L = 0; const sh = (p, w, l, h) => { if (n >= 64) return; M.compose(V.set(p.x, p.y + 0.03, p.z), Q.setFromAxisAngle(Y, -h), S.set(w, 1, l)); this.shadow.setMatrixAt(n++, M); };
+    const light = (p, x, y, z, h, size, r, g, b) => { if (L >= LIGHTS) return; const c = Math.cos(h), s = Math.sin(h); this.lp.setXYZ(L, p.x + c * x - s * z, p.y + y, p.z + s * x + c * z); this.lc.setXYZ(L, r, g, b); this.ls.setX(L++, size); };
+    const night = this.env.night > 0.3, blink = this.t % 0.7 < 0.38;
+
+    if (race) {
+      const steps = Math.max(1, Math.ceil(dt / 0.0175)); for (let i = 0; i < steps; i++) race.step(dt / steps, input);
+      ev = race.events.splice(0); for (const e of ev) this.event(e);
+      const p = race.player; this.ride(this.me, p, dt); this.me.visible = !(p.safe > 0 && this.t % 0.2 < 0.08);
+      const u = this.me.userData;
+      if (p.crash > 0) { const t = (this.crashT += dt), k = Math.min(1, t * 2.6); this.me.rotation.z = -k * 1.45; this.me.position.y += 0.1; this.me.rotation.y += t * 1.8; u.rider.position.set(t * 0.5, Math.max(-0.1, Math.sin(Math.min(1, t * 1.25) * Math.PI) * 1.3), -Math.min(3.4, t * 4.2)); u.rider.rotation.set(-Math.min(7.4, t * 7), 0, Math.min(1.2, t)); }
+      else { u.rider.position.set(0, p.boosting ? -0.03 : 0, 0); u.rider.rotation.set(p.boosting ? -0.1 : p.braking ? 0.05 : 0, 0, (u.lean || 0) * 0.25); if (p.braking && p.v > 12) this.me.rotation.x -= 0.03; }
+      sh(this.track.pos(p.s, p.x, 0, this.q), 1.0, 2.7, this.q.h); if (night || p.braking) light(this.me.position, 0, 0.95, 0.9, this.q.h, p.braking ? 2.4 : 1.3, 1, 0.12, 0.06);
+      if (p.boosting) for (const x of [-0.06, 0.06]) light(this.me.position, 0.22 + x, 0.42, 0.95, this.q.h, 1.5 + Math.random(), 0.35, 0.6, 1);
+      race.rivals.forEach((r, i) => { const o = this.foes[i], d = r.s - p.s; o.visible = d > -40 && d < 620; if (!o.visible) return; this.ride(o, r, dt); this.clear(o, r, 0.9, 0.45, dt); sh(this.track.pos(r.s, r.x, 0, this.q), 1.0, 2.7, this.q.h); if (night) light(o.position, 0, 0.95, 0.9, this.q.h, 1.2, 1, 0.12, 0.06); });
+
+      const seen = new Set();
+      for (const t of race.traffic) {
+        seen.add(t.id); let o = this.live.get(t.id); if (!o) { o = this.take(t.kind, (t.tint * VARIANTS) | 0); this.live.set(t.id, o); }
+        const q = T.pos(t.s, t.x, 0, this.q); o.position.set(q.x, q.y, q.z); o.rotation.order = 'YXZ'; o.rotation.set(Math.atan(q.slope), -q.h - t.turn * 0.07, 0); this.clear(o, t, t.l / 2, t.w / 2, dt); sh(q, t.w * 1.55, t.l * 1.35, q.h);
+        if (night && t.s < p.s + 260) for (const x of [-0.42, 0.42]) light(q, x * t.w, 0.75, t.l / 2 + 0.06, q.h, 1.7, 1, 0.1, 0.05);
+        if (t.turn && blink) light(q, t.turn * t.w * 0.46, 0.72, t.l / 2 + 0.1, q.h, 2.6, 1, 0.55, 0.05);
+      }
+      for (const [id, o] of this.live) if (!seen.has(id)) { this.give(o); this.live.delete(id); }
+      for (const d of this.drawn) { const z = d.it.s - p.s, on = z > -12 && z < 230 && !(d.it.hit && (d.it.type === 'coin' || d.it.type === 'vada')); d.o.visible = on; if (on && (d.it.type === 'coin' || d.it.type === 'vada')) { d.o.rotation.y = this.t * 2.6 + d.it.s * 0.2; d.o.position.y = d.y + Math.sin(this.t * 3 + d.it.s) * 0.07; } if (on && night && d.it.type === 'barricade' && blink) light(d.o.position, 0, 1.15, 0, 0, 2.4, 1, 0.4, 0.08); }
+    } else if (this.me) {
+      const p = { s: T.route.view[0], x: 0, v: 0, vx: 0 }; this.ride(this.me, p, dt); this.me.visible = true; sh(this.track.pos(p.s, p.x, 0, this.q), 1.0, 2.7, this.q.h); if (night) light(this.me.position, 0, 0.95, 0.9, this.q.h, 1.3, 1, 0.12, 0.06);
+    }
+
+    const here = race ? race.player.s : T.route.view[0];
+    for (const c of this.oncoming) {
+      c.s -= c.v * dt; if (c.s < here - 90) c.s += 800; else if (c.s > here + 760) c.s -= 800; if (c.s < -150 || c.s > T.len + 700) { c.o.visible = false; continue; }
+      c.o.visible = true; const q = T.pos(c.s, c.x, 0, this.q); c.o.position.set(q.x, q.y, q.z); c.o.rotation.set(0, -q.h + Math.PI, 0); if (c.s - here < 330) sh(q, 2.6, 5.4, q.h); if (night && c.s - here < 420) for (const x of [-0.6, 0.6]) light(q, x, 0.7, 2.4, q.h, 3.2, 1, 0.93, 0.75);
+    }
+    this.shadow.count = n; this.shadow.instanceMatrix.needsUpdate = true; for (let i = L; i < LIGHTS; i++) this.ls.setX(i, 0); this.lp.needsUpdate = this.lc.needsUpdate = this.ls.needsUpdate = true;
+
+    if (this.beam.visible && this.me) { this.beam.position.copy(this.me.position); this.beam.position.y += 0.05; this.beam.rotation.set(this.me.rotation.x, this.me.rotation.y, 0, 'YXZ'); }
+    for (let i = 0; i < SPARKS; i++) { const b = this.bits[i]; if (b.l > 0) { b.l -= dt; b.v.y -= 11 * dt; b.p.addScaledVector(b.v, dt); } const k = b.l > 0 ? b.s : 0; M.compose(b.p, Q.identity(), S.set(k, k, k)); this.sparks.setMatrixAt(i, M); } this.sparks.instanceMatrix.needsUpdate = true;
+    this.camera(dt); this.weather(dt); this.world.update(this.cam, this.t, dt, here); this.renderer.render(this.scene, this.cam); this.pace(dt); return ev;
+  }
+
+  camera(dt) {
+    const { cam, track: T, race } = this, q = this.q; let fov = 58;
+    if (!race) {
+      const [s, angle] = T.route.view, g = this.mode === 'garage', a = g ? this.t * 0.35 + 2.2 : angle + Math.sin(this.t * 0.16) * 0.16, d = g ? 3.7 : 4.6, p = T.pos(s, 0, 0, q), h = p.h;
+      this.at.set(p.x + (Math.cos(h) * Math.sin(a) - Math.sin(h) * Math.cos(a)) * d, p.y + (g ? 1.25 : 1.35), p.z + (Math.sin(h) * Math.sin(a) + Math.cos(h) * Math.cos(a)) * d); this.look.set(p.x, p.y + (g ? 0.72 : 1.0), p.z);
+      if (!g) this.look.addScaledVector(V.set(Math.sin(h), 0, -Math.cos(h)), 1.2);
+      cam.position.copy(this.at); cam.up.set(0, 1, 0); cam.lookAt(this.look); this.fov = g ? 50 : 60; this.frame(this.fov); return;
+    }
+    const p = race.player, u = p.v / 45, tall = this.w / this.h < 0.8, far = (tall ? 5.0 : 4.4) + u * 0.5 + (p.boosting ? 0.5 : 0), high = (tall ? 2.35 : 2.0) + u * 0.12;
+    this.sway = damp(this.sway, p.x, 7, dt); this.shake = calm.matches ? 0 : damp(this.shake, p.shake, 14, dt);
+    const a = T.pos(p.s - far, this.sway * 0.93, high, q); this.at.set(a.x, a.y, a.z); const b = T.pos(p.s + 13, this.sway * 0.86, tall ? 0.7 : 0.95, q); this.look.set(b.x, b.y, b.z); const k = b.k * p.v * p.v;
+    if (race.phase === 'countdown') { /* swing from your headlight round to the chase view */
+      const t = Math.max(0, Math.min(1, race.count / 3)), e = t * t * (3 - 2 * t), turn = e * 2.5, r = lerp(far, 4.3, e);
+      const c = T.pos(p.s - Math.cos(turn) * r, this.sway + Math.sin(turn) * r * 0.8, lerp(high, 1.2, e), q); this.at.set(c.x, c.y, c.z);
+      const f = T.pos(p.s + 13 * (1 - Math.min(1, e * 2.4)), this.sway * 0.9, tall ? 0.8 : 0.95, q); this.look.set(f.x, f.y, f.z);
+    }
+    const j = this.shake * 0.16 + (p.boosting ? 0.012 : 0) + u * 0.004; this.at.x += (Math.random() - 0.5) * j; this.at.y += (Math.random() - 0.5) * j;
+    this.roll = damp(this.roll, (p.crash > 0 ? 0 : p.vx * 0.0085 + k * 0.004), 5, dt); cam.position.copy(this.at); cam.up.set(0, 1, 0); cam.lookAt(this.look); if (!calm.matches) cam.rotateZ(-this.roll);
+    fov = 60 + Math.min(18, u * 14) + (p.boosting ? 9 : 0); this.fov = damp(this.fov, fov, 4, dt); this.frame(this.fov);
+  }
+
+  weather(dt) {
+    const p = this.race?.player, v = p && !p.crash ? p.v : 0;
+    if (this.rain.visible) { const a = this.rain.geometry.attributes.position, f = p ? this.fwd(p) : V.set(0, 0, -1), c = this.cam.position, r = this.cam.matrixWorld.elements; for (let i = 0; i < this.drops.length; i++) { const d = this.drops[i]; d[1] -= 15 * dt; d[2] -= v * dt; if (d[1] < 0) d[1] += 14; if (d[2] < -4) d[2] += 40; const x = d[0] - 15, z = d[2], X = c.x + f.x * z - f.z * x, Z = c.z + f.z * z + f.x * x, y = c.y + d[1] - 5.5; a.setXYZ(i * 2, X, y, Z); a.setXYZ(i * 2 + 1, X + f.x * v * 0.022, y + 0.42, Z + f.z * v * 0.022); } a.needsUpdate = true; }
+    const w = this.streaks, o = !p || calm.matches ? 0 : p.boosting ? 0.5 : Math.max(0, (v - 34) / 60); w.material.opacity = damp(w.material.opacity, o, 6, dt); w.visible = w.material.opacity > 0.02;
+    if (w.visible) { const a = w.geometry.attributes.position; this.wind.forEach((d, i) => { d[2] += (v * 1.3 + 20) * dt; if (d[2] > 0) d[2] -= 26; const l = 0.6 + v * 0.03; a.setXYZ(i * 2, d[0], d[1], d[2]); a.setXYZ(i * 2 + 1, d[0], d[1], d[2] - l); }); a.needsUpdate = true; }
+  }
+
+  /* If the phone cannot hold the frame rate, trade sharpness for speed. */
+  pace(dt) { if (this.quality !== 'auto' || !this.race || dt > 0.2) return; this.slow += dt; if (++this.frames < 50) return; const avg = this.slow / this.frames; this.slow = this.frames = 0; if (avg > 1 / 44 && this.ratio > 0.85) { this.ratio = Math.max(0.8, Math.min(this.ratio, devicePixelRatio || 1) * 0.84); this.resize(); } }
+}
+const M = new THREE.Matrix4(), V = new THREE.Vector3(), S = new THREE.Vector3(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);

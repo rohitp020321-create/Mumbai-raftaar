@@ -1,43 +1,50 @@
-/* Sem III Study Bench — offline shell */
-const CACHE = "bench-9817f57354";
-const ASSETS = [
-  "./", "./index.html", "./manifest.webmanifest", "./favicon.png",
-  "./icons/icon-192.png", "./icons/icon-512.png",
-  "./icons/icon-maskable-512.png", "./icons/apple-touch-icon.png"
+/* Offline copy of the game.
+   Everything is served from one stamped cache, so a phone never mixes files from two versions.
+   A new version downloads in the background and is used the next time the game opens.
+   After changing any file run: node tools/stamp.mjs */
+const VERSION = "69745be0f1";
+const FILES = [
+  "./index.html",
+  "./style.css",
+  "./raftaar.webmanifest",
+  "./src/art.js",
+  "./src/audio.js",
+  "./src/data.js",
+  "./src/geo.js",
+  "./src/input.js",
+  "./src/main.js",
+  "./src/models.js",
+  "./src/sim.js",
+  "./src/track.js",
+  "./src/view.js",
+  "./src/world.js",
+  "./vendor/three.js",
+  "./fonts/mukta-devanagari-400-normal.woff2",
+  "./fonts/mukta-devanagari-700-normal.woff2",
+  "./fonts/mukta-latin-400-normal.woff2",
+  "./fonts/mukta-latin-700-normal.woff2",
+  "./fonts/teko-devanagari-500-normal.woff2",
+  "./fonts/teko-devanagari-700-normal.woff2",
+  "./fonts/teko-latin-500-normal.woff2",
+  "./fonts/teko-latin-700-normal.woff2",
+  "./icons/raftaar-192.png",
 ];
+const CACHE = "raftaar-" + VERSION;
 
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
+/* Clear our own old copies, and what the study app that used to live at this address left behind.
+   Anything else belongs to other sites on the same github.io name. */
 self.addEventListener("activate", e => {
-  e.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => /^(raftaar|bench)-/.test(k) && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
-/* Navigations: network first so a new deploy is picked up, cache as the fallback.
-   Everything else: cache first. Google fonts are cached opportunistically. */
 self.addEventListener("fetch", e => {
-  const req = e.request;
-  if (req.method !== "GET") return;
-  if (req.mode === "navigate") {
-    e.respondWith(
-      fetch(req)
-        .then(r => { const c = r.clone(); caches.open(CACHE).then(k => k.put("./index.html", c)); return r; })
-        .catch(() => caches.match("./index.html").then(r => r || caches.match("./")))
-    );
-    return;
-  }
-  e.respondWith(
-    caches.match(req).then(hit => hit || fetch(req).then(r => {
-      if (r && r.status === 200 && (r.type === "basic" || r.type === "cors")) {
-        const c = r.clone();
-        caches.open(CACHE).then(k => k.put(req, c));
-      }
-      return r;
-    }).catch(() => caches.match("./index.html")))
-  );
+  const req = e.request, url = new URL(req.url);
+  if (req.method !== "GET" || url.origin !== self.location.origin) return;
+  const home = new URL("./", self.location).pathname;
+  const key = url.pathname === home ? home + "index.html" : url.pathname;
+  e.respondWith(caches.open(CACHE).then(c => c.match(key)).then(hit => hit || fetch(req)));
 });
