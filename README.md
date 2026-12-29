@@ -3,7 +3,7 @@
 A motorbike racing game for phones, set on six roads in Mumbai, Navi Mumbai and Thane.
 Race five rivals through live traffic, earn coins, buy a faster bike, open the next road.
 
-**[Play it in your browser](https://rohitp020321-create.github.io/mumbai-raftaar/)**, on a phone or a computer.
+**[Play it in your browser](https://rohitp020321-create.github.io/Mumbai-raftaar/)**, on a phone or a computer.
 It needs iOS 15 or newer, or any browser from 2021 or later.
 
 ![The six routes](docs/routes.jpg)
