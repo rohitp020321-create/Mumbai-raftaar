@@ -36,7 +36,8 @@ for (const [i, route] of ROUTES.entries()) {
   assert.ok(code.length < 520, `short enough to send (${code.length})`);
   const d = readDuel(code, ROUTES, BIKES, routeLength);
   assert.ok(d, `${route.id} link reads back`); assert.equal(d.seed, seed); assert.equal(d.time, time); assert.equal(d.bike, bike); assert.equal(d.name, cleanName('रोहित 🏍️ #1'));
-  let off = 0; for (const [t, s, x] of b.path) { const g = d.ghost.at(t); off = Math.max(off, Math.abs(g.s - s)); assert.ok(Math.abs(g.x) < 8.5 && g.v >= 0 && Number.isFinite(g.vx + x)); assert.ok(Math.abs(d.ghost.when(s) - t) < 0.6, 'gap shown is right'); }
+  /* The ghost keeps one point a second, so around a crash, with the bike standing still, the gap may be up to a second out. */
+  let off = 0; for (const [i, [t, s, x]] of b.path.entries()) { const still = Math.min(s - b.path[Math.max(0, i - 30)][1], b.path[Math.min(b.path.length - 1, i + 30)][1] - s) < 4; const g = d.ghost.at(t); off = Math.max(off, Math.abs(g.s - s)); assert.ok(Math.abs(g.x) < 8.5 && g.v >= 0 && Number.isFinite(g.vx + x)); assert.ok(Math.abs(d.ghost.when(s) - t) < (still ? 1 : 0.6), 'gap shown is right'); }
   assert.ok(off < 7, `${route.id}: ghost stays with the real run (${off.toFixed(1)} m off at worst)`);
   assert.ok(Math.abs(d.ghost.at(time).s - len) < 2, 'ghost crosses the line on time');
 

@@ -14,7 +14,7 @@ const FONT = 'Teko, "Arial Narrow", sans-serif';
 /* ---------- facades: 8 by 8 windows, 25.6 m square ---------- */
 export const TILE = 25.6;
 function facade(style) {
-  const r = rng(style * 77 + 5), [c, g] = canvas(512, 512), [e, l] = canvas(512, 512);
+  const r = rng(style * 77 + 5), [c, g] = canvas(1024, 1024), [e, l] = canvas(512, 512); g.scale(2, 2);
   l.fillStyle = '#000'; l.fillRect(0, 0, 512, 512);
   g.fillStyle = style === 2 ? '#7f97a6' : '#f4f1ea'; g.fillRect(0, 0, 512, 512);
   const warm = ['#ffd58a', '#ffbf66', '#fff0cc', '#cfe6ff'];
@@ -23,13 +23,14 @@ function facade(style) {
     const x = i * 64, y = j * 64, lit = r() < (style === 2 ? busy[j] : 0.42) ? (style === 2 ? ['#cfdde6', '#e6dcc0'][j % 2] : warm[(r() * 4) | 0]) : null;
     const pane = (px, py, w, h, glass) => {
       g.fillStyle = glass; g.fillRect(x + px, y + py, w, h);
+      if (style !== 2) { g.fillStyle = 'rgba(0,0,0,.34)'; g.fillRect(x + px, y + py, w, 3.5); g.fillRect(x + px, y + py, 2.5, h); if (r() < 0.4) { g.fillStyle = ['rgba(214,190,150,.55)', 'rgba(150,176,190,.5)', 'rgba(190,120,110,.45)'][(r() * 3) | 0]; g.fillRect(x + px + 3, y + py + 3, w * 0.24, h - 4); } }
       g.fillStyle = 'rgba(255,255,255,.16)'; g.beginPath(); g.moveTo(x + px, y + py); g.lineTo(x + px + w * 0.6, y + py); g.lineTo(x + px, y + py + h * 0.8); g.fill();
       if (lit) { l.globalAlpha = style === 2 ? 0.35 + r() * 0.2 : 0.55 + r() * 0.45; l.fillStyle = lit; l.fillRect(x + px, y + py, w, h); l.globalAlpha = 1; }
     };
     if (style === 0) { /* housing society: balcony, grille, AC box, washing */
       pane(10, 12, 44, 30, '#4b5a66');
       g.fillStyle = '#f4f1ea'; g.fillRect(x + 31, y + 12, 3, 30);
-      g.fillStyle = '#cdc6b8'; g.fillRect(x + 4, y + 42, 56, 13); g.fillStyle = '#a59d8d'; g.fillRect(x + 4, y + 55, 56, 4);
+      g.fillStyle = '#cdc6b8'; g.fillRect(x + 4, y + 42, 56, 13); g.fillStyle = '#a59d8d'; g.fillRect(x + 4, y + 55, 56, 4); g.fillStyle = 'rgba(70,62,50,.28)'; for (let k = 0; k < 9; k++) g.fillRect(x + 7 + k * 6, y + 44, 1.6, 10); g.fillStyle = 'rgba(60,52,40,.2)'; g.fillRect(x + 4, y + 59, 56, 2.5);
       if (r() < 0.35) { g.fillStyle = '#e8e8e6'; g.fillRect(x + 38, y + 44, 15, 9); g.fillStyle = '#8b8f92'; g.beginPath(); g.arc(x + 45, y + 48.5, 3.4, 0, 7); g.fill(); }
       else if (r() < 0.5) for (let k = 0; k < 4; k++) { g.fillStyle = ['#c0392b', '#2e78b7', '#f0b429', '#6d9f71', '#fff'][(r() * 5) | 0]; g.fillRect(x + 9 + k * 11, y + 38, 8, 9); }
     } else if (style === 1) { /* Art Deco: ribbon windows and eyebrows */
@@ -60,20 +61,26 @@ export const facades = () => _facades || (_facades = [0, 1, 2, 3].map(facade));
 
 /* ---------- road: full carriageway across, 9 m along ---------- */
 export function road(lanes, wet, patched) {
-  const W = 512, H = 512, r = rng(lanes * 13 + (wet ? 7 : 0)), [c, g] = canvas(W, H);
+  const W = 1024, H = 1024, r = rng(lanes * 13 + (wet ? 7 : 0)), [c, g] = canvas(W, H);
   g.fillStyle = wet ? '#3a4047' : '#55565a'; g.fillRect(0, 0, W, H);
-  for (let i = 0; i < 9000; i++) { g.fillStyle = r() < 0.5 ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.09)'; g.fillRect(r() * W, r() * H, 2, 2); }
-  for (let i = 0; i < patched; i++) { g.fillStyle = `rgba(20,20,24,${0.12 + r() * 0.12})`; g.fillRect(r() * W, r() * H, 30 + r() * 80, 40 + r() * 160); }
+  /* stone chips, a few pale ones */
+  for (let i = 0; i < 26000; i++) { const k = r(); g.fillStyle = k < 0.46 ? 'rgba(255,255,255,.055)' : k < 0.95 ? 'rgba(0,0,0,.1)' : 'rgba(214,200,176,.16)'; const q = 1.5 + r() * 2; g.fillRect(r() * W, r() * H, q, q); }
+  for (let i = 0; i < 26; i++) { const x = r() * W, y = r() * H, q = 60 + r() * 150, d = g.createRadialGradient(x, y, 0, x, y, q); d.addColorStop(0, r() < 0.5 ? 'rgba(255,245,225,.05)' : 'rgba(0,0,0,.07)'); d.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = d; g.fillRect(x - q, y - q, q * 2, q * 2); }
+  for (let i = 0; i < patched; i++) { const x = r() * W, y = r() * H, w = 60 + r() * 160, h = 80 + r() * 300; g.fillStyle = `rgba(20,20,24,${0.13 + r() * 0.13})`; g.fillRect(x, y, w, h); g.strokeStyle = 'rgba(12,12,14,.4)'; g.lineWidth = 4; g.strokeRect(x, y, w, h); }
   const real = lanes * 3.4 + 1, px = m => (m / real) * W;
-  for (let i = 0; i < lanes; i++) for (const o of [0.95, 2.45]) { /* tyre polish */
-    const x = px(0.5 + i * 3.4 + o), d = g.createLinearGradient(x - px(0.45), 0, x + px(0.45), 0);
-    d.addColorStop(0, 'rgba(0,0,0,0)'); d.addColorStop(0.5, 'rgba(0,0,0,.16)'); d.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = d; g.fillRect(x - px(0.45), 0, px(0.9), H);
+  for (let i = 0; i < lanes; i++) {
+    for (const o of [0.95, 2.45]) { /* tyre polish */
+      const x = px(0.5 + i * 3.4 + o), d = g.createLinearGradient(x - px(0.45), 0, x + px(0.45), 0);
+      d.addColorStop(0, 'rgba(0,0,0,0)'); d.addColorStop(0.5, 'rgba(0,0,0,.18)'); d.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = d; g.fillRect(x - px(0.45), 0, px(0.9), H);
+    }
+    for (let k = 0; k < 9; k++) { g.fillStyle = `rgba(8,8,10,${0.08 + r() * 0.16})`; g.beginPath(); g.ellipse(px(0.5 + i * 3.4 + 1.5 + r() * 0.4), r() * H, 3 + r() * 9, 6 + r() * 20, 0, 0, 7); g.fill(); } /* oil drips */
   }
-  g.fillStyle = '#eceae2';
-  for (let i = 1; i < lanes; i++) g.fillRect(px(0.5 + i * 3.4) - px(0.07), 90, px(0.14), 190);
-  g.fillRect(px(0.3), 0, px(0.14), H);
-  g.fillStyle = '#e9b63c'; g.fillRect(W - px(0.44), 0, px(0.14), H);
+  for (let i = 0; i < 2 + patched * 0.8; i++) { let x = r() * W, y = r() * H; g.strokeStyle = 'rgba(10,10,12,.5)'; g.lineWidth = 1.4 + r() * 1.6; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 14; k++) { x += (r() - 0.5) * 44; y += 8 + r() * 22; g.lineTo(x, y); } g.stroke(); }
+  if (patched > 4) { const x = px(0.5 + 3.4 * ((r() * lanes) | 0) + 1.7), q = px(0.36); g.fillStyle = '#34353a'; g.beginPath(); g.ellipse(x, 800, q, q * 1.0 * real / 9, 0, 0, 7); g.fill(); g.strokeStyle = '#6c6d70'; g.lineWidth = 5; g.stroke(); }
+  const line = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); g.fillStyle = wet ? 'rgba(50,56,62,.5)' : 'rgba(85,86,90,.55)'; for (let k = 0; k < w * h / 130; k++) g.fillRect(x + r() * w, y + r() * h, 1.5 + r() * 3, 1.5 + r() * 5); };
+  for (let i = 1; i < lanes; i++) line(px(0.5 + i * 3.4) - px(0.07), 180, px(0.14), 380, '#eceae2');
+  line(px(0.3), 0, px(0.14), H, '#eceae2'); line(W - px(0.44), 0, px(0.14), H, '#e9b63c');
   const t = tex(c, { repeat: 1 }); t.anisotropy = 8;
   return t;
 }
@@ -184,9 +191,13 @@ export function signs() {
     say(g, a, w / 2, h * 0.42, 74, ink, { max: w * 0.88 }); say(g, b, w / 2, h * 0.74, 32, ink, { w: 500, max: w * 0.88 });
   }));
   S.horn = slot('horn', 256, 60, (g, w, h) => { g.fillStyle = '#f6b90f'; g.fillRect(0, 0, w, h); g.strokeStyle = '#b3171c'; g.lineWidth = 6; g.strokeRect(3, 3, w - 6, h - 6); say(g, 'HORN OK PLEASE', w / 2, h / 2, 46, '#b3171c', { max: w - 34 }); });
-  S.best = ['1 LTD  Mahim', '66  Sion', '132  Colaba', '203  Juhu', '505  Vashi', '33  Worli'].map((t, i) => slot('best' + i, 200, 44, (g, w, h) => { g.fillStyle = '#17181b'; g.fillRect(0, 0, w, h); say(g, t, w / 2, h / 2, 38, '#ffb02e', { max: 184 }); }));
+  S.best = ['1 LTD  Mahim', '66  Sion', '132  Colaba', '203  Juhu', '505  Vashi', '33  Worli', 'मुंबई - महाड', 'मुंबई - पुणे', 'बोरीवली - विरार'].map((t, i) => slot('best' + i, 200, 44, (g, w, h) => { g.fillStyle = '#17181b'; g.fillRect(0, 0, w, h); say(g, t, w / 2, h / 2, 38, '#ffb02e', { max: 184 }); }));
   S.tanker = slot('tanker', 200, 60, (g, w, h) => { g.fillStyle = '#2f7fc1'; g.fillRect(0, 0, w, h); say(g, 'पाणी  WATER', w / 2, h / 2, 44, '#fff', { max: w - 24 }); });
   S.stop = slot('stop', 128, 60, (g, w, h) => { g.fillStyle = '#f6b90f'; g.fillRect(0, 0, w, h); say(g, 'STOP', w / 2, h / 2, 50, '#b3171c'); });
+  S.shops = [['Sai Medical', '#f7f5ef', '#0f6b3c'], ['किराणा स्टोअर्स', '#f6b90f', '#7a1f1f'], ['Irani Cafe', '#7a1f1f', '#ffe3c2'], ['Mobile Point', '#1d3f8f', '#fff'], ['मिठाई घर', '#d9252a', '#fff3c0'], ['New Tailors', '#0f6e6a', '#fff'], ['Juice Centre', '#f28a1a', '#fff'], ['Xerox  Lamination', '#f7f5ef', '#1d3f8f'], ['Hardware', '#24262b', '#f6b90f'], ['सोने चांदी', '#5a1030', '#ffd772']].map(([n, bg, ink], i) => slot('shop' + i, 200, 44, (g, w, h) => { g.fillStyle = bg; g.fillRect(0, 0, w, h); g.fillStyle = ink; g.fillRect(0, h - 4, w, 4); say(g, n, w / 2, h / 2 - 1, 36, ink, { max: 180 }); }));
+  S.dhaba = slot('dhaba', 320, 64, (g, w, h) => { g.fillStyle = '#12924f'; g.fillRect(0, 0, w, h); g.fillStyle = '#f6b90f'; g.fillRect(0, 0, w, 6); g.fillRect(0, h - 6, w, 6); say(g, 'HIGHWAY DHABA  ढाबा', w / 2, h / 2, 42, '#fff', { max: 296 }); });
+  S.pump = slot('pump', 256, 44, (g, w, h) => { g.fillStyle = '#1d3f8f'; g.fillRect(0, 0, w, h); g.fillStyle = '#f28a1a'; g.fillRect(0, h - 9, w, 9); say(g, 'पेट्रोल  PETROL', w / 2, h / 2 - 3, 36, '#fff'); });
+  S.ghat = slot('ghat', 320, 92, (g, w, h) => { g.fillStyle = '#f6b90f'; g.fillRect(0, 0, w, h); g.strokeStyle = '#17181b'; g.lineWidth = 5; g.strokeRect(5, 5, w - 10, h - 10); say(g, 'घाट  GHAT SECTION', w / 2, h * 0.34, 36, '#17181b', { max: 290 }); say(g, 'DRIVE SLOW', w / 2, h * 0.7, 34, '#b3171c'); });
   S.plate = {};
   S.stall = slot('stall', 256, 64, (g, w, h) => { g.fillStyle = '#d9252a'; g.fillRect(0, 0, w, h); say(g, 'वडा पाव  VADA PAV', w / 2, h / 2, 40, '#fff', { max: 236 }); });
   S.start = slot('start', 512, 96, (g, w, h) => { g.fillStyle = '#d9252a'; g.fillRect(0, 0, w, h); say(g, 'मुंबई रफ्तार  START', w / 2, h / 2, 74, '#fff', { max: w - 50 }); });
@@ -202,9 +213,9 @@ export const plate = text => slot('p' + text, 128, 60, (g, w, h) => {
   g.fillStyle = '#f7f5ef'; g.fillRect(0, 0, w, h); g.strokeStyle = '#17181b'; g.lineWidth = 3; g.strokeRect(2, 2, w - 4, h - 4);
   const [a, b] = text.split('|'); say(g, a, w / 2, h * 0.3, 30, '#17181b'); say(g, b, w / 2, h * 0.72, 30, '#17181b');
 });
-export const board = (en, mr) => slot('b' + en, 380, 116, (g, w, h) => {
+export const board = (en, mr) => slot('b' + en, 304, 92, (g, w, h) => {
   g.fillStyle = '#0f6b3c'; g.fillRect(0, 0, w, h); g.strokeStyle = '#f7f5ef'; g.lineWidth = 4; g.strokeRect(6, 6, w - 12, h - 12);
-  say(g, mr, w / 2, h * 0.33, 48, '#fff', { max: w * 0.86 }); say(g, en, w / 2, h * 0.72, 46, '#fff', { max: w * 0.86, w: 500 });
+  say(g, mr, w / 2, h * 0.33, 38, '#fff', { max: w * 0.86 }); say(g, en, w / 2, h * 0.72, 37, '#fff', { max: w * 0.86, w: 500 });
 });
 let _at;
 /* Sent to the GPU again only when something new was drawn. */

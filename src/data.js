@@ -1,7 +1,7 @@
 /* Routes, bikes and rivals. Pure data: nothing here touches the DOM or three.js.
    Section: len (m), turn (degrees, + is right), rise (m).
    view: where the bike stands on the home
-   screen, and the camera angle (+ looks left). Traffic mix is weighted. No autos on Marine Drive, South Mumbai or the Sea Link,
+   screen, and the camera angle (+ looks left). Traffic mix is weighted. No autos on Marine Drive, South Mumbai, the Sea Link, the Coastal Road or Atal Setu,
    because they are not allowed there in real life either. */
 
 export const BIKES = [
@@ -105,6 +105,80 @@ export const ROUTES = [
     ],
     places: [[60, 'Bandra', 'वांद्रे'], [950, 'Vile Parle', 'विलेपार्ले'], [1700, 'Andheri', 'अंधेरी'],
       [2750, 'Goregaon', 'गोरेगाव'], [3500, 'Malad', 'मालाड'], [4650, 'Borivali', 'बोरीवली']],
+  },
+  {
+    id: 'bandra', view: [1330, 0.42], name: 'Bandra to Juhu', local: 'वांद्रे ते जुहू', area: 'Mumbai', plate: 'MH 02',
+    from: 'Bandstand', to: 'Juhu Beach', mood: 'Pink sunset, seaside cafes',
+    pace: 42.6, prize: 4600, lanes: 3, oncoming: true, gap: 36,
+    mix: { auto: 6, hatch: 4, sedan: 3, suv: 3, taxi: 2, bus: 2, ddbus: 1, tempo: 1 },
+    potholes: 0.8, barricades: 0.8,
+    sections: [
+      { len: 260 }, { len: 260, turn: -40 }, { len: 220 }, { len: 260, turn: 46 }, { len: 320 }, { len: 280, turn: -34 }, { len: 360, turn: 24 },
+      { len: 300 }, { len: 240, turn: 48 }, { len: 220, turn: -50 }, { len: 340 }, { len: 300, turn: -30 }, { len: 260, turn: 38 }, { len: 420 },
+    ],
+    places: [[60, 'Bandstand', 'बँडस्टँड'], [1000, 'Carter Road', 'कार्टर रोड'], [1950, 'Khar Danda', 'खार दांडा'],
+      [2750, 'Santacruz', 'सांताक्रूझ'], [3700, 'Juhu Beach', 'जुहू चौपाटी']],
+  },
+  {
+    id: 'coastal', view: [2050, 0.5], name: 'Coastal Road', local: 'सागरी किनारा मार्ग', area: 'Mumbai', plate: 'MH 01',
+    from: 'Marine Lines', to: 'Worli', mood: 'Bright morning, sea tunnel',
+    pace: 47, prize: 5400, lanes: 4, oncoming: true, gap: 36,
+    mix: { hatch: 4, sedan: 5, suv: 5, taxi: 3, bus: 1 },
+    potholes: 0.1, barricades: 0.5,
+    sections: [
+      { len: 320 }, { len: 300, turn: -26, rise: -3 }, { len: 420 }, { len: 420, turn: 36 }, { len: 420, turn: -22, rise: 3 }, { len: 420, turn: -30 },
+      { len: 480, turn: 34 }, { len: 360 }, { len: 420, turn: -40, rise: 4 }, { len: 380, turn: 36, rise: -4 }, { len: 460 },
+    ],
+    places: [[60, 'Marine Lines', 'मरीन लाइन्स'], [1960, 'Breach Candy', 'ब्रीच कँडी'], [2850, 'Haji Ali', 'हाजी अली'], [4200, 'Worli', 'वरळी']],
+  },
+  {
+    id: 'nh48', view: [1410, 0.3], name: 'NH 48', local: 'राष्ट्रीय महामार्ग ४८', area: 'Vasai-Virar', plate: 'MH 48',
+    from: 'Vasai', to: 'Manor', mood: 'Hot afternoon, heavy lorries',
+    pace: 46.4, prize: 6200, lanes: 4, oncoming: true, gap: 31,
+    mix: { trailer: 6, truck: 5, tanker: 3, suv: 3, sedan: 2, hatch: 2, st: 2, tempo: 2 },
+    potholes: 1.1, barricades: 0.8,
+    sections: [
+      { len: 420 }, { len: 380, turn: 24 }, { len: 420, turn: -20, rise: 6 }, { len: 500 }, { len: 380, turn: -32, rise: -5 }, { len: 400, turn: 30 },
+      { len: 480 }, { len: 180, rise: 6 }, { len: 260 }, { len: 180, rise: -6 }, { len: 420, turn: -28 }, { len: 420, turn: 32, rise: 5 }, { len: 440 },
+    ],
+    places: [[60, 'Vasai', 'वसई'], [1250, 'Virar', 'विरार'], [2650, 'Khaniwade', 'खानिवडे'], [3700, 'Dhekale', 'ढेकाळे'], [4820, 'Manor', 'मनोर']],
+  },
+  {
+    id: 'konkan', view: [700, 0.42], name: 'Mumbai-Konkan Highway', local: 'मुंबई-कोकण महामार्ग', area: 'Raigad', plate: 'MH 06',
+    from: 'Panvel', to: 'Mahad', mood: 'Paddy green, after the rain',
+    pace: 47.2, prize: 7000, lanes: 3, oncoming: true, gap: 37,
+    mix: { st: 5, truck: 4, tempo: 3, auto: 3, hatch: 3, suv: 3, sedan: 2, tanker: 1 },
+    potholes: 1.5, barricades: 0.8,
+    sections: [
+      { len: 340 }, { len: 340, turn: -34, rise: 5 }, { len: 320, turn: 38 }, { len: 420, rise: -5 }, { len: 360, turn: 42, rise: 6 }, { len: 320, turn: -46, rise: 5 },
+      { len: 420, rise: -7 }, { len: 360, turn: -30 }, { len: 380, turn: 44, rise: 7 }, { len: 340, turn: -40, rise: -8 }, { len: 420 }, { len: 360, turn: 34, rise: 3 }, { len: 420 },
+    ],
+    places: [[60, 'Panvel', 'पनवेल'], [1020, 'Pen', 'पेण'], [2050, 'Nagothane', 'नागोठणे'], [3200, 'Kolad', 'कोलाड'], [4580, 'Mahad', 'महाड']],
+  },
+  {
+    id: 'ghat', view: [1180, 0.5], name: 'Lonavala Ghat', local: 'लोणावळा घाट', area: 'Raigad and Pune', plate: 'MH 14',
+    from: 'Khopoli', to: 'Lonavala', mood: 'Mist, waterfalls, hairpins',
+    pace: 47.4, prize: 8000, lanes: 3, oncoming: true, gap: 41, wet: true,
+    mix: { st: 3, truck: 4, trailer: 2, tanker: 1, suv: 5, hatch: 4, sedan: 3 },
+    potholes: 0.8, barricades: 0.9,
+    sections: [
+      { len: 280 }, { len: 280, turn: -44, rise: 9 }, { len: 260, turn: 50, rise: 9 }, { len: 280, turn: -52, rise: 10 }, { len: 200, rise: 7 }, { len: 260, turn: 48, rise: 8 },
+      { len: 280, turn: -40, rise: 8 }, { len: 420, rise: 6 }, { len: 260, turn: 52, rise: 9 }, { len: 270, turn: -54, rise: 9 }, { len: 260, turn: 46, rise: 8 }, { len: 280, turn: -42, rise: 7 },
+      { len: 240, turn: 40, rise: 4 }, { len: 420 },
+    ],
+    places: [[60, 'Khopoli', 'खोपोली'], [1080, 'Bhor Ghat', 'बोरघाट'], [2400, 'Khandala', 'खंडाळा'], [3600, 'Lonavala', 'लोणावळा']],
+  },
+  {
+    id: 'atal', view: [2300, 0.3], name: 'Atal Setu', local: 'अटल सेतू', area: 'Mumbai to Navi Mumbai', plate: 'MH 03',
+    from: 'Sewri', to: 'Ulwe', mood: 'Blue hour, sea on both sides',
+    pace: 49.2, prize: 10000, lanes: 4, oncoming: true, gap: 33,
+    mix: { sedan: 5, suv: 5, hatch: 3, trailer: 3, bus: 1, taxi: 2, tanker: 1 },
+    potholes: 0.1, barricades: 0.6,
+    sections: [
+      { len: 360 }, { len: 420, turn: 28, rise: 7 }, { len: 700 }, { len: 560, turn: -24 }, { len: 420, rise: 8 }, { len: 520 }, { len: 420, rise: -8 },
+      { len: 640, turn: 32 }, { len: 800 }, { len: 520, turn: -30, rise: -5 }, { len: 460 },
+    ],
+    places: [[60, 'Sewri', 'शिवडी'], [1500, 'Thane Creek', 'ठाणे खाडी'], [3300, 'Elephanta View', 'घारापुरी'], [5760, 'Ulwe', 'उलवे']],
   },
 ];
 

@@ -7,12 +7,14 @@ import { Ghost, packRun, packDuel, readDuel, cleanName } from './ghost.js';
 import { CHASE } from './sim.js';
 
 const $ = id => document.getElementById(id), KEY = 'mumbai-raftaar-v1';
-const fresh = { coins: 0, open: 1, bikes: ['chai'], bike: 'chai', paint: 0, best: {}, sound: true, music: true, ghost: true, ghosts: {}, duel: '', name: '', steer: 'pad', quality: 'auto', route: 0, races: 0 };
+const fresh = { coins: 0, open: 1, bikes: ['chai'], bike: 'chai', paint: 0, best: {}, sound: true, music: true, ghost: true, ghosts: {}, duel: '', name: '', steer: 'pad', quality: 'auto', look: 'normal', route: 0, races: 0 };
 let save = { ...fresh }; try { save = { ...fresh, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* private mode: play without saving */ }
 /* A damaged or hand-edited save must never stop the game from opening. */
 save.bikes = [...new Set(['chai', ...(Array.isArray(save.bikes) ? save.bikes : [])])].filter(id => BIKES.some(b => b.id === id)); if (!save.bikes.includes(save.bike)) save.bike = 'chai';
 save.coins = Math.max(0, Math.floor(+save.coins) || 0); save.races = Math.max(0, save.races | 0); if (!save.best || typeof save.best !== 'object') save.best = {};
 save.open = Math.max(1, Math.min(ROUTES.length, save.open | 0)); save.route = Math.max(0, Math.min(ROUTES.length - 1, save.route | 0)); save.paint = PAINTS[save.paint] ? save.paint : 0;
+/* New roads open straight away for anyone who had already won everything before them. */
+while (save.open < ROUTES.length && save.best[ROUTES[save.open - 1].id]?.place <= 3) save.open++;
 if (!save.ghosts || typeof save.ghosts !== 'object') save.ghosts = {}; save.name = cleanName(typeof save.name === 'string' ? save.name : '');
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* ignore */ } };
 const bikeOf = id => BIKES.find(b => b.id === id), mmss = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`, ord = n => n + (['th', 'st', 'nd', 'rd'][n] || 'th'), num = n => n.toLocaleString('en-IN');
@@ -113,13 +115,13 @@ function pop(text, kind = '') { const e = document.createElement('p'); e.textCon
 function big(text, ms = 800) { const b = $('big'); b.textContent = text; b.classList.toggle('long', String(text).length > 8); b.classList.remove('hit'); void b.offsetWidth; b.classList.add('hit'); clearTimeout(big.t); big.t = setTimeout(() => (b.textContent = ''), ms); }
 const buzz = ms => { if (save.sound) navigator.vibrate?.(ms); };
 const NEAR = ['Close!', 'Ekdum close!', 'Bhaari!', 'Jhakaas!', 'Kadak!'];
-const HIT = { barricade: 'Barricade!', taxi: 'Kaali-peeli got you', auto: 'Auto got you', bus: 'Never fight a bus', ddbus: 'Never fight a double-decker', nmmt: 'Never fight a bus', tmt: 'Never fight a bus', truck: 'Horn OK Please!', tanker: 'Water tanker wins' };
+const HIT = { barricade: 'Barricade!', taxi: 'Kaali-peeli got you', auto: 'Auto got you', bus: 'Never fight a bus', ddbus: 'Never fight a double-decker', nmmt: 'Never fight a bus', tmt: 'Never fight a bus', truck: 'Horn OK Please!', tanker: 'Water tanker wins', st: 'Lal Pari got you', trailer: 'Container wins' };
 
 function onEvents(list) {
   for (const e of list) {
     if (e.type === 'count') { big(e.n); audio.fx('count'); } else if (e.type === 'go') { big('Chalo!', 1000); audio.fx('go'); tipT = setTimeout(() => ($('tip').textContent = ''), 4500); }
     else if (e.type === 'coin') audio.fx('coin'); else if (e.type === 'vada') { audio.fx('vada'); pop('Vada pav! Boost up', 'y'); }
-    else if (e.type === 'near') { audio.fx('near', ['bus', 'ddbus', 'truck', 'tanker', 'nmmt', 'tmt'].includes(e.kind)); pop(`${NEAR[Math.min(4, e.combo - 1)]} +₹${e.coins}`, 'y'); }
+    else if (e.type === 'near') { audio.fx('near', ['bus', 'ddbus', 'truck', 'tanker', 'nmmt', 'tmt', 'st', 'trailer'].includes(e.kind)); pop(`${NEAR[Math.min(4, e.combo - 1)]} +₹${e.coins}`, 'y'); }
     else if (e.type === 'bump') { audio.fx('bump'); buzz(30); } else if (e.type === 'pothole') { audio.fx('pothole'); buzz(60); pop('Pothole!', 'r'); }
     else if (e.type === 'scrape') { const t = performance.now(); if (t - hornT > 90) { hornT = t; audio.fx('scrape'); } } else if (e.type === 'crash') { $('pops').textContent = ''; audio.fx('crash'); buzz([80, 40, 160]); big(HIT[e.why] || 'Crash!', 1300); }
     else if (e.type === 'watched') pop('Police are watching', 'r'); else if (e.type === 'chase') { $('tip').textContent = ''; big('Police!', 1100); buzz([60, 60, 60]); }
@@ -165,13 +167,13 @@ function loop(now) {
 function drawSettings() { for (const b of document.querySelectorAll('[data-set]')) { const [k, v] = b.dataset.set.split(':'); b.setAttribute('aria-pressed', String(String(save[k]) === v)); } }
 async function setOption(k, v) {
   audio.unlock(); if (k === 'steer') { if (v === 'tilt') { if (await setTilt(true)) save.steer = 'tilt'; else { save.steer = 'pad'; toast('Tilt is not available here. Using the thumb pad.'); } } else { setTilt(false); save.steer = 'pad'; } }
-  else save[k] = v === 'true' ? true : v === 'false' ? false : v; if (k === 'quality') view.setQuality(v); audio.setLevels(save.sound, save.music); store(); drawSettings();
+  else save[k] = v === 'true' ? true : v === 'false' ? false : v; if (k === 'quality') { delete save.tier; view.setQuality(v); } if (k === 'look') view.setLook(v); audio.setLevels(save.sound, save.music); store(); drawSettings();
 }
 
 async function boot() {
   try { await Promise.race([Promise.all(['700 40px Teko', '500 40px Teko', '700 40px Mukta', '400 16px Mukta'].flatMap(f => [document.fonts.load(f, 'Mumbai ₹'), document.fonts.load(f, 'मुंबई')])), new Promise(r => setTimeout(r, 2500))]); } catch { /* fall back to system fonts */ }
   try { view = new View($('gl')); } catch (e) { console.error(e); $('loadname').textContent = 'This phone or browser could not start 3D graphics. Try Chrome or Safari, up to date.'; $('load').classList.add('fail'); return; }
-  view.setQuality(save.quality); audio.setLevels(save.sound, save.music); shown = Math.min(save.route, save.open - 1);
+  view.onTier = n => { save.tier = n; store(); }; view.setQuality(save.quality, save.tier < 2 ? save.tier : undefined); view.setLook(save.look); audio.setLevels(save.sound, save.music); shown = Math.min(save.route, save.open - 1);
   initInput({ pad: $('pad'), boost: $('boost'), brake: $('brake'), playing: () => screen === 'race' });
   const tap = (id, f) => $(id).addEventListener('click', () => { audio.unlock(); audio.fx('tap'); f(); });
   tap('prev', () => turnRoute(-1)); tap('next', () => turnRoute(1)); tap('ride', () => ride()); tap('to-garage', garage); tap('b-prev', () => { gi = (gi + BIKES.length - 1) % BIKES.length; drawBike(); }); tap('b-next', () => { gi = (gi + 1) % BIKES.length; drawBike(); }); tap('b-back', home);

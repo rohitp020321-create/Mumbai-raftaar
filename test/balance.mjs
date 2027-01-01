@@ -43,7 +43,7 @@ export function runRace(route, bike, seed, rider = 'sharp') {
 const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
 const only = process.argv[2], top3 = {};
 /* The bike you can afford by each route. Fairness is judged on this one, so it gets more races: 8 is mostly luck. */
-const need = { marine: 'chai', palm: 'chai', sobo: 'tapori', sealink: 'tapori', ghodbunder: 'sahyadri', weh: 'sahyadri' };
+const need = { marine: 'chai', palm: 'chai', sobo: 'tapori', sealink: 'tapori', ghodbunder: 'sahyadri', weh: 'sahyadri', bandra: 'sahyadri', coastal: 'toofan', nh48: 'toofan', konkan: 'toofan', ghat: 'toofan', atal: 'toofan' };
 if (!only) {
   const all = await Promise.all(ROUTES.map(r => new Promise(ok => execFile(process.execPath, [fileURLToPath(import.meta.url), r.id], (bad, out, err) => ok({ bad, text: out + err })))));
   for (const r of all) process.stdout.write(r.text);

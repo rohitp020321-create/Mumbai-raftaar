@@ -2,7 +2,7 @@
    Everything is served from one stamped cache, so a phone never mixes files from two versions.
    A new version downloads in the background and is used the next time the game opens.
    After changing any file run: node tools/stamp.mjs */
-const VERSION = "dda1fb27da";
+const VERSION = "f3ebae610a";
 const FILES = [
   "./index.html",
   "./style.css",
@@ -15,6 +15,8 @@ const FILES = [
   "./src/input.js",
   "./src/main.js",
   "./src/models.js",
+  "./src/post.js",
+  "./src/roads.js",
   "./src/sim.js",
   "./src/track.js",
   "./src/view.js",

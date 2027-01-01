@@ -1,6 +1,7 @@
 /* Builds one route: road, sky, sea, city and landmarks, baked into 150 m blocks. */
 import * as THREE from '../vendor/three.js';
-import { Geo, paint, mixc } from './geo.js';
+import { Geo, paint, mixc, AIR } from './geo.js';
+import { ROADS, SKIES } from './roads.js';
 import { PRE, POST, STEP } from './track.js';
 import { rng } from './sim.js';
 import { facades, road, sky, glowDot, signs, board, atlasTex, TILE } from './art.js';
@@ -8,6 +9,7 @@ import { facades, road, sky, glowDot, signs, board, atlasTex, TILE } from './art
 const BLOCK = 150, MED = 1.8;
 
 export const ENV = {
+  ...SKIES,
   marine: {
     sky: { seed: 4, stars: true, sky: [[0, '#070c22'], [0.5, '#12264d'], [0.76, '#2f4a78'], [0.9, '#8a5f7c'], [1, '#e8875a']], haze: '#c97a5c',
       sun: { az: -78, el: -1, spread: 420, glow: 'rgba(255,170,90,.75)', r: 0, disc: '#fff' }, clouds: { n: 14, spread: 230, light: '#b0687a', dark: '#4a4670', alpha: 0.6 },
@@ -63,9 +65,9 @@ const cache = {};
 export function materials() {
   if (cache.solid) return cache;
   signs();
-  cache.solid = paint(); cache.sign = paint({ map: atlasTex() });
+  cache.solid = paint({}, 'city'); cache.body = paint(); cache.sign = paint({ map: atlasTex() });
   /* see-through steps, for anything that comes between the camera and your bike */
-  cache.ghost = [0.7, 0.42, 0.2].map(opacity => { const o = { transparent: true, opacity, depthWrite: false, forceSinglePass: true }; return { solid: paint(o), sign: paint({ ...o, map: atlasTex() }) }; });
+  cache.ghost = [0.7, 0.42, 0.2].map(opacity => { const o = { transparent: true, opacity, depthWrite: false, forceSinglePass: true }; return { body: paint(o), sign: paint({ ...o, map: atlasTex() }) }; });
   cache.dot = glowDot();
   return cache;
 }
@@ -120,7 +122,9 @@ export class World {
     const { env, group } = this;
     const [a, b, i] = env.hemi, [c, k, d] = env.sun;
     group.add(new THREE.HemisphereLight(a, b, i));
-    const sun = new THREE.DirectionalLight(c, k); sun.position.set(...d); group.add(sun, sun.target);
+    const sun = new THREE.DirectionalLight(c, k); sun.position.set(...d); group.add(sun, sun.target); this.sun = sun; this.hemi = group.children[0]; this.base = [k, i]; this.dim = 0;
+    sun.shadow.mapSize.set(1024, 1024); const q = sun.shadow.camera; q.left = -34; q.right = 34; q.top = 34; q.bottom = -34; q.near = 40; q.far = 300; sun.shadow.normalBias = 0.04; sun.shadow.bias = -0.0003; sun.shadow.intensity = env.night > 0.5 ? 0.45 : env.rain ? 0.5 : 0.8;
+    const stops = env.sky.sky; AIR.skyTop.value.set(stops[1][1]); AIR.skyLow.value.set(env.sky.haze); AIR.skyDown.value.set(env.ground).multiplyScalar(0.45); AIR.sunDir.value.set(...d).normalize(); AIR.sunCol.value.set(c).multiplyScalar(k * 0.5);
     const dome = new THREE.Mesh(new THREE.SphereGeometry(1800, 40, 20, 0, Math.PI * 2, 0, Math.PI * 0.52),
       new THREE.MeshBasicMaterial({ map: sky(env.sky), side: THREE.BackSide, fog: false, depthWrite: false }));
     dome.renderOrder = -10; group.add(dome); this.dome = dome; this.own.push(dome.material.map, dome.material, dome.geometry);
@@ -154,7 +158,7 @@ export class World {
 
   roads() {
     const { track: T, route, HW } = this, n = Math.floor((this.end + PRE) / STEP);
-    const map = road(route.lanes, route.wet, Math.round(route.potholes * 9)), mat = new THREE.MeshLambertMaterial({ map });
+    const map = road(route.lanes, route.wet, Math.round(route.potholes * 9)), mat = paint({ map }, route.wet ? 'wet' : 'road');
     if (route.wet) { mat.emissive = new THREE.Color('#9fb0bd'); mat.emissiveIntensity = 0.05; }
     this.own.push(map, mat);
     for (const flip of route.oncoming ? [0, 1] : [0]) {
@@ -170,7 +174,7 @@ export class World {
         }
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nn, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix);
-        this.group.add(new THREE.Mesh(g, mat)); this.own.push(g);
+        const q2 = new THREE.Mesh(g, mat); q2.receiveShadow = true; this.group.add(q2); this.own.push(g);
       }
     }
   }
@@ -233,7 +237,7 @@ export class World {
   tree(g, h, c = LEAF[(this.r() * 4) | 0], flower) {
     g.tube([0, 0, 0], [0.1, h * 0.5, 0], 0.4, 0.26, '#6b5138', { n: 5 });
     const w = h * 0.7; g.ball(0, h * 0.68, 0, w, h * 0.5, w, c, { d: 0, shade: 0.45 }); g.ball(w * 0.32, h * 0.56, w * 0.2, w * 0.66, h * 0.34, w * 0.7, mixc(c, '#000', 0.14), { d: 0, shade: 0.4 });
-    g.ball(-w * 0.28, h * 0.8, -w * 0.12, w * 0.6, h * 0.34, w * 0.6, mixc(c, '#fff', 0.1), { d: 0, shade: 0.35 });
+    g.ball(-w * 0.28, h * 0.8, -w * 0.12, w * 0.6, h * 0.34, w * 0.6, mixc(c, '#fff', 0.1), { d: 0, shade: 0.35 }); if (!this.plainTrees) { g.ball(w * 0.18, h * 0.84, -w * 0.26, w * 0.46, h * 0.26, w * 0.46, mixc(c, '#ffe27a', 0.14), { d: 0, shade: 0.35, ry: 1 }); g.ball(-w * 0.34, h * 0.56, w * 0.24, w * 0.5, h * 0.28, w * 0.5, mixc(c, '#000', 0.22), { d: 0, shade: 0.35, ry: 2 }); }
     if (flower) for (let i = 0; i < 4; i++) g.ball((this.r() - 0.5) * w, h * (0.6 + this.r() * 0.32), (this.r() - 0.5) * w, w * 0.3, h * 0.14, w * 0.3, flower, { d: 0 });
   }
   lamp(s, x, side, h = 8.5, arms = 1, base = 0.2) {
@@ -250,7 +254,7 @@ export class World {
   }
   person(g, x, z, sit) {
     const r = this.r, k = KURTA[(r() * 8) | 0], h = 0.94 + r() * 0.14, y = sit ? -0.42 : 0;
-    g.block(x, y, z, 0.26, 0.8 * h, 0.22, ['#31415c', '#4b4036', '#24262b', k][(r() * 4) | 0]); g.block(x, y + 0.78 * h, z, 0.42, 0.6 * h, 0.25, k); g.ball(x, y + 1.54 * h, z, 0.23, 0.27, 0.24, SKINS[(r() * 3) | 0], { d: 0 }); g.ball(x, y + 1.6 * h, z + 0.02, 0.25, 0.22, 0.25, '#17120f', { d: 0 });
+    const leg = ['#31415c', '#4b4036', '#24262b', k][(r() * 4) | 0]; for (const q of [-0.08, 0.08]) g.block(x + q, y, z + (sit ? 0 : q * 0.9), 0.13, 0.8 * h, 0.17, leg); for (const q of [-0.25, 0.25]) g.box(x + q, y + 1.06 * h, z + q * 0.3, 0.1, 0.56 * h, 0.13, mixc(k, '#000', 0.16), { rz: q * 0.5 }); g.block(x, y + 0.78 * h, z, 0.42, 0.6 * h, 0.25, k); g.ball(x, y + 1.54 * h, z, 0.23, 0.27, 0.24, SKINS[(r() * 3) | 0], { d: 0 }); g.ball(x, y + 1.6 * h, z + 0.02, 0.25, 0.22, 0.25, '#17120f', { d: 0 });
   }
   hoarding(s, x, side, h = 9) {
     const b = this.put(s, x, 0, side * 0.24), g = b.solid, S = signs();
@@ -353,7 +357,8 @@ export class World {
     const rows = (side, back = 0) => (s0, s1) => this.row(side, 0, s0, s1, s => {
       const d = 18 + r() * 16, w = 17, h = 14 + r() * 8, x = side * (this.HW + 5.5 + back + w / 2), t = FORT[(r() * 5) | 0], b = this.put(s + d / 2, x), g = b.solid, tiled = r() < 0.5;
       this.slab(b, 3, w, d, h, t, { bare: tiled }); const f = -side * (w / 2);
-      g.block(f - side * 0.9, 0, 0, 2.2, 4, d + 0.2, mixc(t, '#fff', 0.12)); for (let z = -d / 2 + 1.6; z < d / 2 - 0.5; z += 3.2) g.box(f - side * 2.03, 1.7, z, 0.06, 2.9, 2.1, '#3a2f28');
+      g.block(f - side * 0.9, 0, 0, 2.2, 4, d + 0.2, mixc(t, '#fff', 0.12)); for (let z = -d / 2 + 1.6; z < d / 2 - 0.5; z += 3.2) { g.box(f - side * 2.03, 1.7, z, 0.06, 2.9, 2.3, '#6a5238'); if (r() < 0.3) for (let y = 0.5; y < 3; y += 0.28) g.box(f - side * 2.07, y, z, 0.05, 0.2, 2.2, '#8d959a'); else { g.box(f - side * 2.05, 2.5, z, 0.06, 1.1, 2.1, '#ffd791', { glow: 0.55 }); for (const q of [-0.7, 0, 0.7]) g.box(f - side * 2.12, 0.9 + r() * 0.5, z + q, 0.2, 1, 0.5, KURTA[(r() * 8) | 0], { glow: 0.1 }); } }
+      { const S = signs().shops, ry = side < 0 ? Math.PI / 2 : -Math.PI / 2; for (let z = -d / 2 + 2.6; z < d / 2 - 2; z += 5.2) b.sign.sign(f - side * 2.08, 3.6, z, 3.3, 0.66, S[(r() * S.length) | 0], 0.2, ry); }
       if (tiled) g.gable(0, h, 0, w + 1.2, 5, d + 0.8, '#9a4a35', t);
       if (r() < 0.35) { g.cyl(f + side * 2.4, h, d / 2 - 2.4, 4.6, 5, t, { n: 8 }); g.dome(f + side * 2.4, h + 5, d / 2 - 2.4, 5, 3.4, r() < 0.5 ? '#8d3f34' : '#c9b48c'); g.tube([f + side * 2.4, h + 8.2, d / 2 - 2.4], [f + side * 2.4, h + 10.4, d / 2 - 2.4], 0.2, 0.05, '#c9a13a'); }
       for (const y of [4.3, 8.6]) if (h > y + 4) g.box(f - side * 0.7, y, 0, 1.5, 0.25, d * 0.7, '#6f4a34');
@@ -509,12 +514,14 @@ export class World {
   /* ---------- finish ---------- */
   bake() {
     const { env, mats, group } = this, F = facades();
-    const fac = F.map(f => paint({ map: f.map, emissiveMap: f.lit, emissive: new THREE.Color('#ffffff'), emissiveIntensity: env.night }));
+    const fac = F.map(f => paint({ map: f.map, emissiveMap: f.lit, emissive: new THREE.Color('#ffffff'), emissiveIntensity: env.night }, 'facade'));
     const pool = new THREE.MeshBasicMaterial({ map: mats.dot, color: env.lamps, transparent: true, opacity: this.route.wet ? 0.3 : 0.34, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-    this.own.push(...fac, pool); this.tris = 0;
+    /* Pushed back a little, more so at a slant, so pavements do not speckle themselves with shadow. */
+    const depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8 });
+    this.own.push(...fac, pool, depth); this.tris = 0;
     this.meshes = [];
     for (const b of this.blocks) {
-      const add = (g, m, o = 0) => { if (!g.size) return; const q = g.build(m); q.renderOrder = o; q.matrixAutoUpdate = false; group.add(q); this.meshes.push(q); this.own.push(q.geometry); this.tris += g.size / 3; };
+      const add = (g, m, o = 0) => { if (!g.size) return; this.tris += g.size / 3; const q = g.build(m); q.renderOrder = o; q.matrixAutoUpdate = false; if (m === mats.solid || fac.includes(m)) { q.castShadow = q.receiveShadow = true; q.customDepthMaterial = depth; } group.add(q); this.meshes.push(q); this.own.push(q.geometry); };
       add(b.solid, mats.solid); add(b.sign, mats.sign); add(b.pool, pool, 2); b.fac.forEach((g, i) => add(g, fac[i]));
     }
     this.blocks = [];
@@ -525,22 +532,29 @@ export class World {
       const m = haloMat(mats.dot, env.night); this.haloMat = m; const q = new THREE.Points(g, m); q.frustumCulled = false; q.renderOrder = 5; group.add(q); this.own.push(g, m);
     }
   }
+  /* The sun's shadow follows the rider; inside a tunnel daylight fades away. */
+  light(at, ahead, dt, px) {
+    const s = this.sun, c = s.shadow.camera, d = AIR.sunDir.value, k = (c.right - c.left) / px, x = Math.round((at.x + ahead.x * 20) / k) * k, z = Math.round((at.z + ahead.z * 20) / k) * k, y = Math.round(at.y / k) * k;
+    s.target.position.set(x, y, z); s.position.set(x + d.x * 170, y + d.y * 170, z + d.z * 170);
+  }
   update(cam, t, dt, ps) {
+    { const want = this.tunnels && this.inTunnel(ps, -4) ? 1 : 0; this.dim += (want - this.dim) * Math.min(1, dt * 3.5); this.sun.intensity = this.base[0] * (1 - 0.85 * this.dim); this.hemi.intensity = this.base[1] * (1 - 0.5 * this.dim); AIR.mirror.value = 1 - 0.65 * this.dim; }
     this.dome.position.copy(cam.position);
     if (this.sea) { this.sea.position.x = cam.position.x; this.sea.position.z = cam.position.z; this.sea.material.uniforms.t.value = t; }
-    const far = this.env.fog[2] + 40;
+    const far = this.env.fog[2] * (this.reach || 1) + 40;
     for (const m of this.meshes) { const c = m.geometry.boundingSphere; m.visible = c.center.distanceTo(cam.position) - c.radius < far; }
     for (const f of this.movers) f(t, dt, ps);
   }
   dispose() { for (const o of this.own) o.dispose(); this.group.removeFromParent(); }
 }
+Object.assign(World.prototype, ROADS);
 const SKINS = ['#9a6440', '#7d4e30', '#b57f55'];
 
 /* Round soft lights that keep a sane size at any distance. */
 export function haloMat(map, power = 1) {
   return new THREE.ShaderMaterial({
-    uniforms: { map: { value: map }, scale: { value: 400 }, power: { value: 0.35 + power * 0.65 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { map: { value: map }, scale: { value: 400 }, power: { value: 0.35 + power * 0.65 }, linear: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: 'attribute float size; attribute vec3 color; varying vec3 c; uniform float scale; void main(){ c = color; vec4 p = modelViewMatrix * vec4(position,1.); gl_PointSize = min(size * scale / -p.z + 2., 160.) * step(.001, size); gl_Position = projectionMatrix * p; }',
-    fragmentShader: 'uniform sampler2D map; uniform float power; varying vec3 c; void main(){ float a = texture2D(map, gl_PointCoord).a; gl_FragColor = vec4(c * a * power, a); }',
+    fragmentShader: 'uniform sampler2D map; uniform float power, linear; varying vec3 c; void main(){ float a = texture2D(map, gl_PointCoord).a; vec3 k = c * a * power; gl_FragColor = vec4(linear > .5 ? k * k * 1.25 : k, a); }',
   });
 }

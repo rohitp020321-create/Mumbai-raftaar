@@ -4,20 +4,25 @@ import { World, materials, bindAtlas, haloMat, ENV } from './world.js';
 import { makeBike, makeVehicle, makeItems } from './models.js';
 import { Track, LANE } from './track.js';
 import { Race } from './sim.js';
+import { Post } from './post.js';
+import { AIR } from './geo.js';
 import { RIVALS } from './data.js';
 
 const VARIANTS = 3, SPARKS = 90, LIGHTS = 170;
 const lerp = (a, b, t) => a + (b - a) * t, damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
+/* Phones that are known to struggle start on the lighter picture. Everyone else starts on the full one and steps down if it is slow. */
+const WEAK = /Mali-(4|T|G3|G5[127])|Adreno \(TM\) ([345]\d\d|6[01]\d)|PowerVR|SwiftShader|llvmpipe/i;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 export class View {
   constructor(canvas) {
-    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); this.post = new Post(r); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+    const gl = r.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'), name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); this.guess = WEAK.test(name) || (navigator.deviceMemory || 8) <= 3 ? 1 : 2; this.tier = this.guess; this.look = 'normal';
     r.outputColorSpace = THREE.SRGBColorSpace; r.sortObjects = true;
     this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(62, 1, 0.12, 2400); this.scene.add(this.cam);
     this.templates = {}; this.pool = {}; this.live = new Map(); this.t = 0; this.mode = 'home'; this.ratio = 2; this.panel = { x: 0, y: 0 };
-    this.at = new THREE.Vector3(); this.look = new THREE.Vector3(); this.q = {}; this.roll = 0; this.fov = 62; this.shake = 0; this.slow = 0; this.frames = 0;
-    const m = materials(); this.items = makeItems(m.solid);
+    this.at = new THREE.Vector3(); this.aim = new THREE.Vector3(); this.q = {}; this.roll = 0; this.fov = 62; this.shake = 0; this.slow = 0; this.frames = 0;
+    const m = materials(); this.items = makeItems(m.body);
 
     const shadow = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: m.dot, color: '#000', transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }), 64);
     shadow.frustumCulled = false; shadow.renderOrder = 1; this.shadow = shadow; this.scene.add(shadow);
@@ -51,14 +56,23 @@ export class View {
     const { x, y } = this.panel; if (x || y) c.setViewOffset(this.w, this.h, -x * this.w, y * this.h, this.w, this.h); else c.clearViewOffset();
     c.updateProjectionMatrix();
   }
-  setQuality(q) { this.quality = q; this.ratio = q === 'low' ? 1 : 2; this.resize(); }
+  /* learned: the level this phone settled on last time. 0 plain and shorter view, 1 full size but no shadows or glow, 2 everything. */
+  setQuality(q, learned) { this.quality = q; this.ratio = q === 'low' ? 1 : 2; this.setTier(q === 'low' ? 0 : q === 'high' ? 2 : learned ?? this.guess); this.resize(); }
+  setTier(n) { this.tier = n; if (this.world) this.dress(); if (n < 2 && this.look !== 'comic') this.post.free(); }
+  setLook(l) { this.look = ['normal', 'real', 'comic'].includes(l) ? l : 'normal'; AIR.grit.value = { normal: 0.5, real: 1, comic: 0 }[this.look]; this.setTier(this.tier); }
+  /* Switch the sun's shadow on or off to suit this phone. */
+  dress() { const reach = this.tier ? 1 : 0.68, f = this.env.fog; this.world.reach = reach; this.scene.fog.near = f[1] * reach; this.scene.fog.far = f[2] * reach; const s = this.world.sun, on = this.tier > 1, px = this.quality === 'high' ? 2048 : 1024; if (s.shadow.mapSize.x !== px) { s.shadow.mapSize.set(px, px); s.shadow.map?.dispose(); s.shadow.map = null; } s.castShadow = on; this.shadow.material.opacity = on ? 0.42 : 0.75; }
+  draw() {
+    const look = ['normal', 'real', 'comic'].indexOf(this.look), full = this.tier > 1, post = full || look === 2; this.lightMat.uniforms.linear.value = post ? 1 : 0;
+    if (post) this.post.render(this.scene, this.cam, { look, bloom: full, samples: this.tier ? 4 : 0 }); else { this.renderer.setRenderTarget(null); this.renderer.render(this.scene, this.cam); }
+  }
 
   loadRoute(route) {
     if (this.world?.route === route) return;
     this.clearRace(); this.world?.dispose();
     this.track = new Track(route); this.world = new World(this.track); this.scene.add(this.world.group);
     const e = ENV[route.id]; this.scene.fog = new THREE.Fog(e.fog[0], e.fog[1], e.fog[2]); this.env = e;
-    if (this.world.haloMat) this.world.haloMat.uniforms.scale = this.lightMat.uniforms.scale;
+    this.dress(); if (this.world.haloMat) { this.world.haloMat.uniforms.scale = this.lightMat.uniforms.scale; this.world.haloMat.uniforms.linear = this.lightMat.uniforms.linear; }
     this.lightMat.uniforms.power.value = 0.25 + e.night * 0.75; this.rain.visible = !!e.rain; this.beam.visible = e.night > 0.3;
     for (const k of new Set([...Object.keys(route.mix), 'hatch', 'sedan', 'suv'])) for (let v = 0; v < VARIANTS; v++) this.template(k, v);
     const r = Math.random; for (const c of this.oncoming || []) this.give(c.o); this.oncoming = [];
@@ -69,17 +83,17 @@ export class View {
   warm() {
     const parked = Object.values(this.templates).filter(o => !o.parent), all = []; for (const o of parked) this.scene.add(o); this.veil(parked[0], 2);
     this.scene.traverse(o => { if (o.isMesh && o.frustumCulled) { all.push([o, o.visible]); o.frustumCulled = false; o.visible = true; } });
-    this.renderer.render(this.scene, this.cam); for (const [o, v] of all) { o.frustumCulled = true; o.visible = v; } this.veil(parked[0], 0); for (const o of parked) o.removeFromParent();
+    this.draw(); for (const [o, v] of all) { o.frustumCulled = true; o.visible = v; } this.veil(parked[0], 0); for (const o of parked) o.removeFromParent();
   }
-  template(kind, v) { const p = this.track.route.plate, k = `${kind}${v}${p}`, m = materials(); return this.templates[k] || (this.templates[k] = makeVehicle(kind, v, p, m.solid, m.sign)); }
+  template(kind, v) { const p = this.track.route.plate, k = `${kind}${v}${p}`, m = materials(); return this.templates[k] || (this.templates[k] = makeVehicle(kind, v, p, m.body, m.sign)); }
   take(kind, v) { const k = `${kind}${v}${this.track.route.plate}`, o = this.pool[k]?.pop() || this.template(kind, v).clone(); o.userData.key = k; o.visible = true; this.scene.add(o); return o; }
   give(o) { o.visible = false; this.veil(o, 0); (this.pool[o.userData.key] ||= []).push(o); }
   /* 0 is solid, 3 is nearly clear. */
-  veil(o, n) { const u = o.userData; if ((u.veil || 0) === n) return; if (!n) u.fade = 0; u.veil = n; const m = materials(), to = n ? m.ghost[n - 1] : m; o.traverse(q => { if (q.isMesh) q.material = q.material.map ? to.sign : to.solid; }); }
+  veil(o, n) { const u = o.userData; if ((u.veil || 0) === n) return; if (!n) u.fade = 0; u.veil = n; const m = materials(), to = n ? m.ghost[n - 1] : m; o.traverse(q => { if (q.isMesh) q.material = q.material.map ? to.sign : to.body; }); }
   /* Fade whatever sits between the camera and your bike: a rival on your tail, a bus you just cut in front of. */
   clear(o, r, half, wide, dt) { const p = this.race.player, d = r.s - p.s, on = this.race.phase !== 'countdown' && d - half < -0.9 && d + half > -6.6 && Math.abs(r.x - this.sway) < wide + 0.55, u = o.userData; u.fade = damp(u.fade || 0, on ? 3 : 0, 15, dt); this.veil(o, Math.round(u.fade)); }
 
-  makeRider(spec) { const m = materials(), b = makeBike(spec, m.solid, m.sign); b.rotation.order = 'YXZ'; this.scene.add(b); return b; }
+  makeRider(spec) { const m = materials(), b = makeBike(spec, m.body, m.sign); b.rotation.order = 'YXZ'; this.scene.add(b); return b; }
   setBike(bike, colour) {
     this.bikeSpec = [bike, colour]; if (this.me) { this.me.removeFromParent(); this.me.traverse(o => o.geometry?.dispose()); }
     this.me = this.makeRider({ kind: bike.kind, paint: colour, jacket: '#2b2f38', helmet: '#f7f3ea', plateText: 'MH 01|BR 0007' }); bindAtlas();
@@ -89,9 +103,9 @@ export class View {
   startRace(bike, seed, { ghost = null, police = true } = {}) {
     this.clearRace(); this.race = new Race(this.track, bike, seed, { police }); this.chase = ghost; this.tag = null;
     if (!this.cop) { this.cop = this.makeRider({ kind: 'classic', paint: '#f7f5ef', jacket: '#b8995c', helmet: '#f7f5ef', plateText: 'MH 01|POLICE 100' }); bindAtlas(); } this.cop.visible = false;
-    if (ghost && this.shade?.kind !== ghost.kind) { if (this.shade) { this.shade.o.removeFromParent(); this.shade.o.traverse(o => o.geometry?.dispose()); } const o = this.makeRider({ kind: ghost.kind, paint: '#7fd8ff', jacket: '#d8f3ff', helmet: '#ffffff', plateText: 'MH 01|GHOST' }); this.shade = { o, kind: ghost.kind }; bindAtlas(); }
+    if (ghost && this.shade?.kind !== ghost.kind) { if (this.shade) { this.shade.o.removeFromParent(); this.shade.o.traverse(o => o.geometry?.dispose()); } const o = this.makeRider({ kind: ghost.kind, paint: '#7fd8ff', jacket: '#d8f3ff', helmet: '#ffffff', plateText: 'MH 01|GHOST', lite: true }); this.shade = { o, kind: ghost.kind }; bindAtlas(); }
     if (this.shade) this.shade.o.visible = false; this.mode = 'race'; this.camT = 0; this.sway = this.race.player.x; this.shake = 0; this.crashT = 0;
-    if (!this.foes) { this.foes = RIVALS.map((r, i) => this.makeRider({ ...r, plateText: `MH 0${i + 1}|${r.name.slice(0, 2).toUpperCase()} ${1100 + i * 1371}` })); bindAtlas(); }
+    if (!this.foes) { this.foes = RIVALS.map((r, i) => this.makeRider({ ...r, lite: true, plateText: `MH 0${i + 1}|${r.name.slice(0, 2).toUpperCase()} ${1100 + i * 1371}` })); bindAtlas(); }
     for (const f of this.foes) f.visible = true;
     this.drawn = this.race.items.map(it => { const o = this.items[it.type].clone(), p = this.track.pos(it.s, it.x, it.type === 'coin' ? 0.75 : it.type === 'vada' ? 0.8 : 0); o.position.set(p.x, p.y, p.z); o.rotation.set(0, -p.h, 0); o.visible = false; this.scene.add(o); return { o, it, y: p.y }; });
     return this.race;
@@ -123,7 +137,9 @@ export class View {
   ride(o, r, dt, grip = 1) {
     const p = this.track.pos(r.s, r.x, 0, this.q); o.position.set(p.x, p.y, p.z);
     const want = -Math.max(-0.75, Math.min(0.75, (r.vx || 0) * 0.062 * grip + p.k * r.v * r.v * 0.035)); o.userData.lean = damp(o.userData.lean || 0, want, 9, dt);
-    o.rotation.set(Math.atan(p.slope), -p.h - (r.vx || 0) / Math.max(12, r.v) * 0.55, o.userData.lean); const u = o.userData; u.wf.rotation.x -= r.v * dt / 0.31; u.wr.rotation.x = u.wf.rotation.x;
+    o.rotation.set(Math.atan(p.slope), -p.h - (r.vx || 0) / Math.max(12, r.v) * 0.55, o.userData.lean); const u = o.userData; u.wf.rotation.x -= r.v * dt / 0.31; u.wr.rotation.x = u.wf.rotation.x; u.wf.rotation.y = -Math.max(-0.3, Math.min(0.3, (r.vx || 0) * 0.05));
+    /* hang off into the bend and look where you are going */
+    const w = o.userData.lean; u.head.rotation.set(-0.06 - r.v * 0.002, w * 0.55, -w * 0.5); if (!r.isPlayer) { u.rider.position.set(-w * 0.13, Math.sin(this.t * 9 + r.s * 0.1) * 0.004, 0); u.rider.rotation.z = w * 0.28; }
   }
 
   update(dt, input) {
@@ -138,7 +154,7 @@ export class View {
       const p = race.player; this.ride(this.me, p, dt); this.me.visible = !(p.safe > 0 && this.t % 0.2 < 0.08);
       const u = this.me.userData;
       if (p.crash > 0) { const t = (this.crashT += dt), k = Math.min(1, t * 2.6); this.me.rotation.z = -k * 1.45; this.me.position.y += 0.1; this.me.rotation.y += t * 1.8; u.rider.position.set(t * 0.5, Math.max(-0.1, Math.sin(Math.min(1, t * 1.25) * Math.PI) * 1.3), -Math.min(3.4, t * 4.2)); u.rider.rotation.set(-Math.min(7.4, t * 7), 0, Math.min(1.2, t)); }
-      else { u.rider.position.set(0, p.boosting ? -0.03 : 0, 0); u.rider.rotation.set(p.boosting ? -0.1 : p.braking ? 0.05 : 0, 0, (u.lean || 0) * 0.25); if (p.braking && p.v > 12) this.me.rotation.x -= 0.03; }
+      else { const e = u.tuck = damp(u.tuck || 0, p.boosting ? 1 : p.braking ? -0.6 : 0, 8, dt), w = u.lean || 0; u.rider.position.set(-w * 0.15, -0.03 * Math.max(0, e) + Math.sin(this.t * 11) * 0.0035 * Math.min(1, p.v / 20), 0); u.rider.rotation.set(-0.1 * e, 0, w * 0.3); if (p.braking && p.v > 12) this.me.rotation.x -= 0.03; }
       sh(this.track.pos(p.s, p.x, 0, this.q), 1.0, 2.7, this.q.h); if (night || p.braking) light(this.me.position, 0, 0.95, 0.9, this.q.h, p.braking ? 2.4 : 1.3, 1, 0.12, 0.06);
       if (p.boosting) for (const x of [-0.06, 0.06]) light(this.me.position, 0.22 + x, 0.42, 0.95, this.q.h, 1.5 + Math.random(), 0.35, 0.6, 1);
       race.rivals.forEach((r, i) => { const o = this.foes[i], d = r.s - p.s; o.visible = d > -40 && d < 620; if (!o.visible) return; this.ride(o, r, dt); this.clear(o, r, 0.9, 0.45, dt); sh(this.track.pos(r.s, r.x, 0, this.q), 1.0, 2.7, this.q.h); if (night) light(o.position, 0, 0.95, 0.9, this.q.h, 1.2, 1, 0.12, 0.06); });
@@ -177,27 +193,28 @@ export class View {
 
     if (this.beam.visible && this.me) { this.beam.position.copy(this.me.position); this.beam.position.y += 0.05; this.beam.rotation.set(this.me.rotation.x, this.me.rotation.y, 0, 'YXZ'); }
     for (let i = 0; i < SPARKS; i++) { const b = this.bits[i]; if (b.l > 0) { b.l -= dt; b.v.y -= 11 * dt; b.p.addScaledVector(b.v, dt); } const k = b.l > 0 ? b.s : 0; M.compose(b.p, Q.identity(), S.set(k, k, k)); this.sparks.setMatrixAt(i, M); } this.sparks.instanceMatrix.needsUpdate = true;
-    this.camera(dt); this.weather(dt); this.world.update(this.cam, this.t, dt, here); this.renderer.render(this.scene, this.cam); this.pace(dt); return ev;
+    this.camera(dt); this.weather(dt); this.world.update(this.cam, this.t, dt, here); this.rain.material.opacity = 0.32 * (1 - this.world.dim);
+    if (this.tier > 1 && this.me) { const h = T.at(here, this.q).h; this.world.light(this.me.position, V.set(Math.sin(h), 0, -Math.cos(h)), dt, this.world.sun.shadow.mapSize.x); } this.draw(); this.pace(dt); return ev;
   }
 
   camera(dt) {
     const { cam, track: T, race } = this, q = this.q; let fov = 58;
     if (!race) {
       const [s, angle] = T.route.view, g = this.mode === 'garage', a = g ? this.t * 0.35 + 2.2 : angle + Math.sin(this.t * 0.16) * 0.16, d = g ? 3.7 : 4.6, p = T.pos(s, 0, 0, q), h = p.h;
-      this.at.set(p.x + (Math.cos(h) * Math.sin(a) - Math.sin(h) * Math.cos(a)) * d, p.y + (g ? 1.25 : 1.35), p.z + (Math.sin(h) * Math.sin(a) + Math.cos(h) * Math.cos(a)) * d); this.look.set(p.x, p.y + (g ? 0.72 : 1.0), p.z);
-      if (!g) this.look.addScaledVector(V.set(Math.sin(h), 0, -Math.cos(h)), 1.2);
-      cam.position.copy(this.at); cam.up.set(0, 1, 0); cam.lookAt(this.look); this.fov = g ? 50 : 60; this.frame(this.fov); return;
+      this.at.set(p.x + (Math.cos(h) * Math.sin(a) - Math.sin(h) * Math.cos(a)) * d, p.y + (g ? 1.25 : 1.35), p.z + (Math.sin(h) * Math.sin(a) + Math.cos(h) * Math.cos(a)) * d); this.aim.set(p.x, p.y + (g ? 0.72 : 1.0), p.z);
+      if (!g) this.aim.addScaledVector(V.set(Math.sin(h), 0, -Math.cos(h)), 1.2);
+      cam.position.copy(this.at); cam.up.set(0, 1, 0); cam.lookAt(this.aim); this.fov = g ? 50 : 60; this.frame(this.fov); return;
     }
     const p = race.player, u = p.v / 45, tall = this.w / this.h < 0.8, far = (tall ? 5.0 : 4.4) + u * 0.5 + (p.boosting ? 0.5 : 0), high = (tall ? 2.35 : 2.0) + u * 0.12;
     this.sway = damp(this.sway, p.x, 7, dt); this.shake = calm.matches ? 0 : damp(this.shake, p.shake, 14, dt);
-    const a = T.pos(p.s - far, this.sway * 0.93, high, q); this.at.set(a.x, a.y, a.z); const b = T.pos(p.s + 13, this.sway * 0.86, tall ? 0.7 : 0.95, q); this.look.set(b.x, b.y, b.z); const k = b.k * p.v * p.v;
+    const a = T.pos(p.s - far, this.sway * 0.93, high, q); this.at.set(a.x, a.y, a.z); const b = T.pos(p.s + 13, this.sway * 0.86, tall ? 0.7 : 0.95, q); this.aim.set(b.x, b.y, b.z); const k = b.k * p.v * p.v;
     if (race.phase === 'countdown') { /* swing from your headlight round to the chase view */
       const t = Math.max(0, Math.min(1, race.count / 3)), e = t * t * (3 - 2 * t), turn = e * 2.5, r = lerp(far, 4.3, e);
       const c = T.pos(p.s - Math.cos(turn) * r, this.sway + Math.sin(turn) * r * 0.8, lerp(high, 1.2, e), q); this.at.set(c.x, c.y, c.z);
-      const f = T.pos(p.s + 13 * (1 - Math.min(1, e * 2.4)), this.sway * 0.9, tall ? 0.8 : 0.95, q); this.look.set(f.x, f.y, f.z);
+      const f = T.pos(p.s + 13 * (1 - Math.min(1, e * 2.4)), this.sway * 0.9, tall ? 0.8 : 0.95, q); this.aim.set(f.x, f.y, f.z);
     }
     const j = this.shake * 0.16 + (p.boosting ? 0.012 : 0) + u * 0.004; this.at.x += (Math.random() - 0.5) * j; this.at.y += (Math.random() - 0.5) * j;
-    this.roll = damp(this.roll, (p.crash > 0 ? 0 : p.vx * 0.0085 + k * 0.004), 5, dt); cam.position.copy(this.at); cam.up.set(0, 1, 0); cam.lookAt(this.look); if (!calm.matches) cam.rotateZ(-this.roll);
+    this.roll = damp(this.roll, (p.crash > 0 ? 0 : p.vx * 0.0085 + k * 0.004), 5, dt); cam.position.copy(this.at); cam.up.set(0, 1, 0); cam.lookAt(this.aim); if (!calm.matches) cam.rotateZ(-this.roll);
     fov = 60 + Math.min(18, u * 14) + (p.boosting ? 9 : 0); this.fov = damp(this.fov, fov, 4, dt); this.frame(this.fov);
   }
 
@@ -212,6 +229,10 @@ export class View {
   }
 
   /* If the phone cannot hold the frame rate, trade sharpness for speed. */
-  pace(dt) { if (this.quality !== 'auto' || !this.race || dt > 0.2) return; this.slow += dt; if (++this.frames < 50) return; const avg = this.slow / this.frames; this.slow = this.frames = 0; if (avg > 1 / 44 && this.ratio > 0.85) { this.ratio = Math.max(0.8, Math.min(this.ratio, devicePixelRatio || 1) * 0.84); this.resize(); } }
+  pace(dt) { if (this.quality !== 'auto' || !this.race || dt > 0.2) return; this.slow += dt; if (++this.frames < 50) return; const avg = this.slow / this.frames; this.slow = this.frames = 0;
+    /* Shadows and glow go first, and the phone remembers that; then sharpness; last, how far you can see. */
+    this.bad = avg > 1 / 46 ? (this.bad || 0) + 1 : 0; if (this.tier > 1) { if (this.bad > 1) { this.bad = 0; this.setTier(1); this.onTier?.(1); } return; }
+    if (this.bad > 1 && this.tier && this.ratio <= 0.85) { this.setTier(0); this.onTier?.(0); return; }
+    if (avg > 1 / 44 && this.ratio > 0.85) { this.ratio = Math.max(0.8, Math.min(this.ratio, devicePixelRatio || 1) * 0.84); this.resize(); } }
 }
 const M = new THREE.Matrix4(), V = new THREE.Vector3(), S = new THREE.Vector3(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);

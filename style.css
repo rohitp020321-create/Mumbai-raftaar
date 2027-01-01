@@ -132,7 +132,7 @@ body[data-screen=home] #load.on{pointer-events:none}body[data-screen=home] #load
 #toast{position:absolute;left:50%;bottom:calc(var(--b) + 40px);transform:translate(-50%,20px);background:var(--ink);padding:10px 18px;border-radius:10px;opacity:0;pointer-events:none;transition:.2s;width:max-content;max-width:90vw;text-align:center}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 
-@media(max-height:700px) and (orientation:portrait){.sheet{padding-block:8px}.end>div{gap:6px;padding:12px 14px}#e-place{font-size:72px;padding-top:12px}#e-rows li,#e-pay li{padding-block:1px}#e-rows{font-size:16px}}
+@media(max-height:700px) and (orientation:portrait){#settings>div{gap:5px;padding:8px 14px 12px}#settings h2{font-size:32px;padding-top:0}#settings p{font-size:14px;line-height:1.2}#settings .seg button{min-height:42px}.sheet{padding-block:8px}.end>div{gap:6px;padding:12px 14px}#e-place{font-size:72px;padding-top:12px}#e-rows li,#e-pay li{padding-block:1px}#e-rows{font-size:16px}}
 
 /* landscape: panel becomes a side board */
 @media(orientation:landscape){
@@ -145,7 +145,7 @@ body[data-screen=home] #load.on{pointer-events:none}body[data-screen=home] #load
   #brake{min-height:80px}#pad{width:min(34vw,270px)}
   #big{top:33%;font-size:clamp(54px,24vh,120px)}#pops{top:calc(var(--t) + 84px);left:calc(var(--l) + 16px);right:62%;text-align:left}#lap{top:calc(var(--t) + 92px)}
   .end>div{width:min(100%,720px);grid-template-columns:1fr 1fr;column-gap:18px}.end #e-place,.end #e-route,.end #e-note{grid-column:1}.end #e-rows{grid-column:2;grid-row:1/4}.end #e-pay{grid-column:1}.end #e-place{font-size:76px}.end #e-rows{align-self:start}.end #e-pay{grid-row:3}.end #e-note{grid-row:4}.end #e-duel{grid-column:2;grid-row:4;font-size:26px}.end .acts{grid-column:1/-1;flex-wrap:nowrap}.end .acts button{font-size:24px;flex:1 1 auto}
-  #settings>div{width:min(100%,560px);grid-template-columns:110px 1fr;align-items:center;gap:6px 12px}#settings h2,#settings .go{grid-column:1/-1}
+  #settings>div{width:min(100%,760px);grid-template-columns:auto 1fr auto 1fr;align-items:center;gap:8px 12px}#settings h2,#settings .go{grid-column:1/-1}
 }
 /* no touch screen at all: keys do the steering */
 @media not all and (any-pointer:coarse){#pad,#brake{display:none}.thumbs{grid-template-columns:150px}}

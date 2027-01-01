@@ -10,6 +10,7 @@ export const KINDS = {
   bus: { l: 10.5, w: 2.5, v: [9, 12] }, ddbus: { l: 9.6, w: 2.5, v: [9, 12] },
   nmmt: { l: 10.5, w: 2.5, v: [9, 12] }, tmt: { l: 10.5, w: 2.5, v: [9, 12] },
   truck: { l: 7.6, w: 2.4, v: [9, 13] }, tanker: { l: 7.0, w: 2.35, v: [9, 12] },
+  st: { l: 10.2, w: 2.5, v: [10, 13] }, trailer: { l: 11, w: 2.5, v: [9, 12] },
 };
 const BIKE_L = 2.0, BIKE_W = 0.7;
 const AHEAD = 420, BEHIND = 70, TRAFFIC_MAX = 30;
