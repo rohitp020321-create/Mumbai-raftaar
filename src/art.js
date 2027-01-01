@@ -99,14 +99,14 @@ export function sky(o) {
   const d = g.createLinearGradient(0, 0, 0, HZ);
   o.sky.forEach(([t, col]) => d.addColorStop(t, col));
   g.fillStyle = d; g.fillRect(0, 0, W, H);
-  if (o.stars) for (let i = 0; i < 700; i++) { g.fillStyle = `rgba(255,255,255,${0.15 + r() * 0.6})`; const s = 1 + r() * 1.8; g.fillRect(r() * W, r() * HZ * 0.8, s * 1.9, s); }
+  if (o.stars) for (let i = 0; i < 700; i++) { g.fillStyle = `rgba(255,255,255,${0.15 + r() * 0.6})`; const s = 1.3 + r() * 2; g.fillRect(r() * W, r() * HZ * 0.8, s, s); }
   const sx = X(o.sun.az), sy = HZ - o.sun.el / 93.6 * H;
   for (const dx of [-W, 0, W]) { /* drawn three times so it wraps cleanly */
     g.save(); g.translate(sx + dx, sy); g.scale(1.95, 1);
     const s = g.createRadialGradient(0, 0, 0, 0, 0, o.sun.spread);
     s.addColorStop(0, o.sun.glow); s.addColorStop(1, o.sun.glow.replace(/[\d.]+\)$/, '0)'));
     g.fillStyle = s; g.fillRect(-o.sun.spread, -o.sun.spread, o.sun.spread * 2, o.sun.spread * 2);
-    if (o.sun.r) { g.fillStyle = o.sun.disc; g.beginPath(); g.arc(0, 0, o.sun.r, 0, 7); g.fill(); }
+    if (o.sun.r) { g.scale(0.533, 1); g.fillStyle = o.sun.disc; g.beginPath(); g.arc(0, 0, o.sun.r * 1.25, 0, 7); g.fill(); } /* glow is wide, the sun itself is round */
     g.restore();
   }
   /* clouds: flat base, lit top */

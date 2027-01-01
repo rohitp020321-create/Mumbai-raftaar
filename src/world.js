@@ -247,8 +247,11 @@ export class World {
       g.tube([0, h - 0.2, 0], [k * 1.9, h + 0.25, 0], 0.09, 0.07, '#596069', { n: 4 }); g.box(k * 2.1, h + 0.22, 0, 0.8, 0.12, 0.26, on ? c : '#d9dcd8', { glow: on ? 1.8 : 0 });
       if (on) {
         this.halo(b, k * 2.1, h + 0.1, 0, 5.2, c);
-        const L = this.route.wet ? 9 : 6.5, W = this.route.wet ? 2.6 : 5.5, u = { u0: 0, u1: 1, v0: 0, v1: 1 }, y = 0.05 - base, cx = k * 2.8;
-        b.pool.quad([cx - W, y, L], [cx + W, y, L], [cx + W, y, -L], [cx - W, y, -L], '#fff', 0, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+        const L = this.route.wet ? 9 : 6.5, W = this.route.wet ? 2.6 : 5.5, T = this.track, cx = k * 2.8, up = z => (this.flat ? 0 : T.at(s - z).y - T.at(s).y) + 0.05 - base;
+        for (let i = 0; i < 4; i++) { /* in pieces, so the light lies on the road even on a slope */
+          const v = i / 4, w = v + 0.25, a = L - 2 * L * v, e = a - L / 2;
+          b.pool.quad([cx - W, up(a), a], [cx + W, up(a), a], [cx + W, up(e), e], [cx - W, up(e), e], '#fff', 0, [[0, v], [1, v], [1, w], [0, w]]);
+        }
       }
     }
   }

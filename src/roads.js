@@ -64,12 +64,13 @@ export const ROADS = {
     const a = Math.max(24, m * 0.5), b = Math.max(12, m * 0.5); return x <= a ? x : a + b * (1 - Math.exp(-(x - a) / b));
   },
   /* A slope beside the road. N: distances out from the edge, high(s, i): height above the road at each. */
-  slope(side, N, high, cols, { step = 15, s0 = -PRE, s1 = this.end - step, skip = () => false, trees = 0, size = [6, 5], tint = '#8a7a4a', from = 1 } = {}) {
-    const T = this.track, r = this.r, P = (s, i) => { const p = T.pos(s, this.out(side, this.tuck(s, side, N[i])), high(s, i)); return [p.x, p.y, p.z]; };
-    for (let s = s0; s < s1; s += step) { if (skip(s)) continue; const g = this.block(s).solid; for (let i = 0; i < N.length - 1; i++) { g.base.identity(); const c = cols[Math.min(cols.length - 1, Math.floor(i * cols.length / (N.length - 1)))]; g.quad(P(s, i), P(s, i + 1), P(s + step, i + 1), P(s + step, i), mixc(c, tint, r() * 0.2)); } }
+  slope(side, N, high, cols, { step = 15, s0 = -PRE, s1 = this.end - step, skip = () => false, trees = 0, size = [6, 5], tint = '#8a7a4a', from = 1, back = 0, gap = null } = {}) {
+    const T = this.track, r = this.r, H = (s, i) => high(s, i) * this.tuck(s, side, N[i]) / N[i], P = (s, i) => { const p = T.pos(s, this.out(side, this.tuck(s, side, N[i])), H(s, i)); return [p.x, p.y, p.z]; }; /* ground pulled in on a bend gets lower too, so it never turns into a wall */
+    for (let q = s0; q < s1; q += step) { let s = q, e = q + step; if (gap) { if (s >= gap[0] && e <= gap[1]) continue; if (s < gap[0]) e = Math.min(e, gap[0]); else s = Math.max(s, Math.min(e, gap[1])); } const g = this.block(s).solid; for (let i = 0; i < N.length - 1; i++) { g.base.identity(); const c = cols[Math.min(cols.length - 1, Math.floor(i * cols.length / (N.length - 1)))]; g.quad(P(s, i), P(s, i + 1), P(e, i + 1), P(e, i), mixc(c, tint, r() * 0.2)); }
+      if (back) { const B = q => { const p = T.pos(q, this.out(side, this.tuck(q, side, back)), -1); return [p.x, p.y, p.z]; }, n = N.length - 1; g.quad(P(s, n), B(s), B(e), P(e, n), mixc(cols[cols.length - 1], tint, r() * 0.2)); } /* the far side of the hill, seen across a bend */ }
     if (trees) this.every(trees, s => {
       if (skip(s)) return; const i = Math.min(N.length - 2, from + ((r() * (N.length - 1 - from)) | 0)), u = r(), b = this.block(s), p = T.pos(s, this.out(side, this.tuck(s, side, N[i] + (N[i + 1] - N[i]) * u)));
-      b.solid.at({ x: p.x, y: p.y + high(s, i) + (high(s, i + 1) - high(s, i)) * u - 0.5, z: p.z }, r() * 6); this.plainTrees = N[i] > 26; this.tree(b.solid, size[0] + r() * size[1]); this.plainTrees = false;
+      b.solid.at({ x: p.x, y: p.y + H(s, i) + (H(s, i + 1) - H(s, i)) * u - 0.5, z: p.z }, r() * 6); this.plainTrees = N[i] > 26; this.tree(b.solid, size[0] + r() * size[1]); this.plainTrees = false;
     }, s0 + 10, s1);
   },
   /* Flat cells of ground: paddy, salt pans. paint(r) gives [colour, shine]. */
@@ -138,6 +139,7 @@ export const ROADS = {
     for (const flip of [0, 1]) {
       const X = x => (flip ? 2 * MX - x : x), arc = Array.from({ length: N + 1 }, (_, i) => { const t = Math.PI * (1 - i / N); return [X(mid + Math.cos(t) * half), top + Math.sin(t) * rise, i % 2 ? '#787d80' : '#82878a']; });
       this.strip(s0, s1, [[X(a), 0, '#4f5458'], [X(a), 1.1, '#e2e6e2'], [X(a), 3.4, '#2f7f8c'], [X(a), 3.7, '#c9cfcc'], ...arc, [X(b), 3.7, '#2f7f8c'], [X(b), 3.4, '#e2e6e2'], [X(b), 1.1, '#4f5458'], [X(b), 0, null]], { glow: 0.16 });
+      this.strip(s0, s1, [[X(L), 0, '#d9d5c6'], [X(L), 0.17, '#8b9094'], [X(a), 0.17, null]], { glow: 0.08 }); /* walkway along the wall */
       for (const k of [3, 7]) { const p = arc[k]; this.every(9, s => { const g = this.put(s, 0).solid; g.box(p[0], p[1] - 0.14, 0, 0.5, 0.1, 4.6, '#fff1cf', { glow: 2.2, rz: (k < 5 ? 0.6 : -0.6) * (flip ? -1 : 1) }); }, s0 + 4, s1 - 2); }
       this.every(18, s => { const g = this.put(s, 0).solid; g.box(X(a + 0.06), 2.2, 0, 0.06, 0.6, 0.9, '#3aff8a', { glow: 0.9 }); }, s0 + 30, s1 - 10);
     }
@@ -147,8 +149,8 @@ export const ROADS = {
     for (let s = s0; s < s1 - 0.1; s += 15) { const g = this.block(s).solid, e = Math.min(s1, s + 15), P = (q, x) => { const p = T.pos(q, x, high(q, x)); return [p.x, p.y, p.z]; }; for (let i = 0; i < xs.length - 1; i++) { g.base.identity(); g.quad(P(s, xs[i]), P(s, xs[i + 1]), P(e, xs[i + 1]), P(e, xs[i]), mixc(rock[(i + (s / 15 | 0)) % rock.length], '#8a7a4a', r() * 0.18)); } }
     this.every(7, s => { const x = L - wide * 0.8 + r() * (R - L + wide * 1.6), b2 = this.put(s, x, high(s, x) - 0.5, r() * 6); this.tree(b2.solid, 5 + r() * 5); }, s0 + 6, s1 - 6);
     for (const s of [s0, s1]) { /* portal wall with two arched mouths */
-      const g = this.put(s, 0).solid, W = 1.1, hole = x => { for (const m of [mid, 2 * MX - mid]) { const u = (x - m) / half; if (Math.abs(u) < 1) return top + Math.sqrt(1 - u * u) * rise; } return -4; };
-      for (let x = L - 4 - wide; x < R + 4 + wide; x += W) { const y0 = hole(x), y1 = hole(x + W), h0 = Math.max(y0 + 0.3, high(s, x) + 0.9), h1 = Math.max(y1 + 0.3, high(s, x + W) + 0.9); if (h0 < y0 || cover(x) <= 0) continue; g.quad([x, y0, 0], [x + W, y1, 0], [x + W, h1, 0], [x, h0, 0], mixc(face, '#000', 0.06 + r() * 0.05)); }
+      const g = this.put(s, 0).solid, mouths = [mid, 2 * MX - mid], cuts = mouths.flatMap(m => [m - half, m + half]); for (let x = L - 4 - wide; x < R + 4 + wide; x += 1.1) cuts.push(x); cuts.sort((p, q) => p - q);
+      for (let i = 1; i < cuts.length; i++) { const x0 = cuts[i - 1], x1 = cuts[i], m = mouths.find(m => Math.abs((x0 + x1) / 2 - m) < half), low = x => m === undefined ? -4 : top + Math.sqrt(Math.max(0, 1 - ((x - m) / half) ** 2)) * rise; if (x1 - x0 < 0.01 || cover(x0) <= 0) continue; const y0 = low(x0), y1 = low(x1); g.quad([x0, y0, 0], [x1, y1, 0], [x1, Math.max(y1 + 0.3, high(s, x1) + 0.9), 0], [x0, Math.max(y0 + 0.3, high(s, x0) + 0.9), 0], mixc(face, '#000', 0.06 + r() * 0.05)); }
       for (const m of [mid, 2 * MX - mid]) for (let i = 0; i < 12; i++) { const A = t => [m + Math.cos(t) * (half + 0.1), top + Math.sin(t) * (rise + 0.1)], [x0, y0] = A(Math.PI * i / 12), [x1, y1] = A(Math.PI * (i + 1) / 12); g.tube([x0, y0, s === s0 ? 0.3 : -0.3], [x1, y1, s === s0 ? 0.3 : -0.3], 0.55, 0.55, i % 2 ? '#e9dfc8' : '#d8ccb0', { n: 5 }); }
     }
   },
@@ -156,12 +158,17 @@ export const ROADS = {
   water(s0, s1, y, c = '#5f8f94') { /* a river under the road */
     const T = this.track, P = (s, x, h) => { const p = T.pos(s, x, 0), q = T.at((s0 + s1) / 2).y; return [p.x, q + h, p.z]; };
     for (let s = s0; s < s1; s += 10) { const g = this.block(s).solid; g.base.identity(); g.shine = 0.85; for (const [a, b] of [[this.L - 260, this.L - 60], [this.L - 60, this.L + 2], [this.R - 2, this.R + 60], [this.R + 60, this.R + 260]]) g.quad(P(s, a, y), P(s, b, y), P(s + 10, b, y), P(s + 10, a, y), c); g.shine = 0; }
-    for (const s of [s0, s1]) for (const [a, b] of [[this.L - 260, this.L], [this.R, this.R + 260]]) { const g = this.block(s).solid, k = s === s0 ? 9 : -9; g.base.identity(); g.quad(P(s - k * 0.2, a, -0.2), P(s - k * 0.2, b, -0.2), P(s + k, b, y - 0.1), P(s + k, a, y - 0.1), '#8a6a44'); }
+    const G = (s, x, h) => { const p = T.pos(s, x, h); return [p.x, p.y, p.z]; }, D = [[0, -0.06], [4, -0.3], [7, -1], [60, -1], [260, -1]]; /* metres off the road, height of the land there */
+    for (const s of [s0, s1]) for (const side of [-1, 1]) for (let i = 0; i < D.length - 1; i++) {
+      const g = this.block(s).solid, k = s === s0 ? 9 : -9, e = s - k * 0.2, [[u, m], [v, n]] = [D[i], D[i + 1]], a = this.out(side, u), b = this.out(side, v); g.base.identity();
+      g.quad(G(e, a, m), G(e, b, n), P(s + k, b, y - 0.1), P(s + k, a, y - 0.1), '#8a6a44'); if (i > 1) g.quad(G(s - k * 3.4, a, m), G(s - k * 3.4, b, n), G(e, b, n), G(e, a, m), '#6a9a42');
+    }
     for (const k of [-1, 1]) this.parapet(k, s0 - 12, s1 + 12, '#e6e2d2');
   },
   /* A white stream down a slope: moving water, spray at the bottom. path: points from the top down. */
   cascade(path, w) {
-    this.fallMat ||= (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 256; const g = c.getContext('2d'); for (let i = 0; i < 150; i++) { g.fillStyle = `rgba(255,255,255,${0.25 + this.r() * 0.5})`; g.fillRect(6 + this.r() * 50, this.r() * 256, 1 + this.r() * 4, 20 + this.r() * 90); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; const m = new THREE.MeshBasicMaterial({ map: t, color: '#f2f8fa', transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }); this.own.push(t, m); this.movers.push(q => { t.offset.y = q * 0.9 % 1; }); return m; })();
+    this.fallMat ||= (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 256; const g = c.getContext('2d'); const sheet = g.createLinearGradient(0, 0, 64, 0); for (const [at, a] of [[0, 0], [0.2, 0.42], [0.5, 0.55], [0.8, 0.42], [1, 0]]) sheet.addColorStop(at, `rgba(214,230,236,${a})`); g.fillStyle = sheet; g.fillRect(0, 0, 64, 256);
+      for (let i = 0; i < 190; i++) { const x = 5 + this.r() * 53, y = this.r() * 256, w = 0.6 + this.r() * 1.8, h = 50 + this.r() * 110, a = 0.35 + this.r() * 0.5; for (const q of [y, y - 256]) { const s = g.createLinearGradient(0, q, 0, q + h); s.addColorStop(0, 'rgba(255,255,255,0)'); s.addColorStop(0.35, `rgba(255,255,255,${a})`); s.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = s; g.fillRect(x, q, w, h); } } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; const m = new THREE.MeshBasicMaterial({ map: t, color: '#f2f8fa', transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }); this.own.push(t, m); this.movers.push(q => { t.offset.y = q * 0.9 % 1; }); return m; })();
     const p = [], uv = [], ix = []; path.forEach(([x, y, z, rx, rz], i) => { const k = w * (0.35 + 0.65 * i / (path.length - 1)); p.push(x - rx * k, y, z - rz * k, x + rx * k, y, z + rz * k); uv.push(0, -i * 0.5, 1, -i * 0.5); if (i) { const a = i * 2; ix.push(a - 2, a - 1, a + 1, a - 2, a + 1, a); } });
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); const m = new THREE.Mesh(g, this.fallMat); m.renderOrder = 3; this.group.add(m); this.own.push(g);
     const e = path[path.length - 1]; for (let i = 0; i < 5; i++) this.halos.push([e[0] + (this.r() - 0.5) * w * 2, e[1] + 0.5 + this.r() * 2, e[2] + (this.r() - 0.5) * w * 2, 6 + this.r() * 5, '#8fa3a8']);
@@ -212,14 +219,16 @@ export const ROADS = {
 
   /* ---------- NH 48 ---------- */
   nh48() {
-    const { r, L, R } = this, dust = '#b59a68';
+    const { r, L, R } = this, dust = '#b59a68', towns = [[-PRE + 10, 300], [1180, 1560], [4560, this.end]], stops = [[1120, -1, 26], [3250, 1, 26]];
+    for (let s = 330, i = 0; s < this.end - 100; s += 520, i++) stops.push([s, i % 2 ? -1 : 1, 40]);
+    const clear = (s, k, d = 0) => !stops.some(([q, side, w]) => side === k && s + d > q - w && s < q + w), town = s => towns.some(([a, b]) => s > a - 8 && s < b + 20);
     this.median('#b3aa93'); for (const k of [-1, 1]) { const x = this.out(k, 0); this.strip(-PRE, this.end, [[x, 0, '#5a5a5c'], [x + k * 2, -0.02, dust], [x + k * 9, -0.3, null]]); }
     /* salt pans and creek on the left, Tungareshwar hills on the right */
     this.cells(-1, 9, 230, 22, 26, -0.6, q => { const k = q(); return k < 0.5 ? ['#9fb8bb', 0.8] : k < 0.72 ? ['#e6e3d8', 0.25] : ['#a79a72', 0.05]; }, undefined, '#8d7a52');
-    this.every(17, s => { if (r() < 0.6) { const g = this.put(s, L - 14 - r() * 46, -0.6).solid, k = 2 + r() * 3; g.cyl(0, 0, 0, k * 1.6, k * 0.8, '#fbfaf5', { n: 8, top: 0.08 }); if (r() < 0.3) this.person(g, k, 1); } });
+    this.every(17, s => { if (r() < 0.6 && !town(s) && clear(s, -1)) { const g = this.put(s, L - 14 - r() * 46, -0.6).solid, k = 2 + r() * 3; g.cyl(0, 0, 0, k * 1.6, k * 0.8, '#fbfaf5', { n: 8, top: 0.08 }); if (r() < 0.3) this.person(g, k, 1); } });
     const N = [9, 24, 46, 66, 90, 120, 156, 196], lift = (s, i) => i < 2 ? -0.3 - i * 0.3 : Math.pow((i - 1) / 6, 1.2) * (46 + 24 * Math.sin(s / 260) + 16 * Math.sin(s / 83 + 2)) + 3 * Math.sin(s / 31 + i * 2);
-    this.slope(1, N, lift, ['#a9a05a', '#93984e', '#7f8c48', '#6f7f44'], { trees: 6, tint: '#b08a55', from: 2 });
-    this.every(13, s => { const k = r() < 0.5 ? -1 : 1; this.tree(this.put(s, this.out(k, 6 + r() * 3), -0.2).solid, 4.5 + r() * 4, this.one(['#7f8f3c', '#93983f', '#5f7f38'])); });
+    this.slope(1, N, lift, ['#a9a05a', '#93984e', '#7f8c48', '#6f7f44'], { trees: 6, tint: '#b08a55', from: 2, back: 270 });
+    this.every(13, s => { const k = r() < 0.5 ? -1 : 1; if (clear(s, k)) this.tree(this.put(s, this.out(k, 6 + r() * 3), -0.2).solid, 4.5 + r() * 4, this.one(['#7f8f3c', '#93983f', '#5f7f38'])); });
     this.every(34, s => this.lamp(s, this.MX, 1, 10, 2, 0.42)); this.guard(-1); this.wires(R + 27, 96, 25, undefined, true); this.wires(L - 7.5, 44);
     /* roadside dhabas with lorries parked outside */
     this.every(520, (s, i) => {
@@ -231,10 +240,10 @@ export const ROADS = {
       const b = this.put(s, this.out(k, 14), 0), g = b.solid; this.strip(s - 22, s + 22, [[this.out(k, 1), 0.02, '#8f8f8c'], [this.out(k, 26), 0.02, null]]); g.box(0, 6.4, 0, 14, 1.1, 22, '#f7f5ef'); g.box(0, 6.4, 0, 14.1, 0.4, 22.1, '#f28a1a', { glow: 0.3 }); for (const z of [-7, 7]) { g.block(0, 0, z, 0.7, 6, 0.7, '#d9dcd8'); g.block(0, 0, z - 2, 0.8, 1.9, 1.2, '#1d3f8f'); g.box(-k * 0.42, 1.3, z - 2, 0.06, 0.6, 0.8, '#bfe6ff', { glow: 0.5 }); } b.sign.sign(-k * 7.1, 6.4, 0, 6.4, 1.1, signs().pump, 0.5, -k * Math.PI / 2); b.sign.sign(0, 6.4, 11.1, 6.4, 1.1, signs().pump, 0.5); g.block(k * 9, 0, 0, 5, 3.6, 12, '#e9e7e1');
     }
     /* towns: Vasai at the start, Virar at 1250, Manor near the end */
-    for (const [a, b] of [[-PRE + 10, 300], [1180, 1560], [4560, this.end]]) for (const k of [-1, 1]) this.row(k, 0, a, b, s => { const d = 15 + r() * 8; if (r() < 0.25) return 12; this.flats(k, s, d, 9 + r() * 2, 12 + r() * 16); return d + 4 + r() * 10; });
+    for (const [a, b] of towns) for (const k of [-1, 1]) this.row(k, 0, a, b, s => { const d = 15 + r() * 8; if (r() < 0.25 || !clear(s, k, d)) return 12; this.flats(k, s, d, 9 + r() * 2, 12 + r() * 16); return d + 4 + r() * 10; });
     for (const s of [640, 1420, 2300, 2960, 3900]) this.hoarding(s, R + 9, 1, 7);
     /* bullocks grazing */
-    this.every(140, s => { const g = this.put(s, this.out(r() < 0.5 ? -1 : 1, 6 + r() * 2), -0.2, r() * 6).solid, c = this.one(['#e9dfcc', '#8a6242', '#f2f0ea', '#3a2f2a']); g.ball(0, 1.05, 0, 0.72, 0.8, 1.7, c); g.ball(0, 1.45, -0.5, 0.4, 0.4, 0.5, c, { d: 0 }); g.ball(0, 1.35, -1.1, 0.34, 0.36, 0.62, c, { d: 0 }); for (const x of [-0.22, 0.22]) { for (const z of [-0.55, 0.55]) g.block(x, 0, z, 0.14, 0.8, 0.14, c); g.tube([x * 0.5, 1.5, -1.05], [x * 1.5, 1.85, -1.15], 0.07, 0.03, '#d9d1c0', { n: 4 }); } }, 200);
+    this.every(140, s => { const k = r() < 0.5 ? -1 : 1; if (!clear(s, k)) return; const g = this.put(s, this.out(k, 6 + r() * 2), -0.2, r() * 6).solid, c = this.one(['#e9dfcc', '#8a6242', '#f2f0ea', '#3a2f2a']); g.ball(0, 1.05, 0, 0.72, 0.8, 1.7, c); g.ball(0, 1.45, -0.5, 0.4, 0.4, 0.5, c, { d: 0 }); g.ball(0, 1.35, -1.1, 0.34, 0.36, 0.62, c, { d: 0 }); for (const x of [-0.22, 0.22]) { for (const z of [-0.55, 0.55]) g.block(x, 0, z, 0.14, 0.8, 0.14, c); g.tube([x * 0.5, 1.5, -1.05], [x * 1.5, 1.85, -1.15], 0.07, 0.03, '#d9d1c0', { n: 4 }); } }, 200);
   },
 
   /* ---------- Mumbai-Konkan Highway ---------- */
@@ -246,9 +255,9 @@ export const ROADS = {
     this.cells(-1, 7, 96, 14, 19, -0.95, field, s => wet(s, 6)); this.cells(1, 7, 82, 14, 17, -0.95, field, s => wet(s, 6));
     for (const [a, b] of rivers) { this.water(a, b, -5.2, '#7f9a84'); for (let i = 0; i < 4; i++) { const g = this.put(a + 30 + i * 18, (i % 2 ? L - 20 : R + 20) + r() * 20 * (i % 2 ? -1 : 1), -4.6, 1 + r()).solid; g.hull([[-3, 0.9, 0.2], [-2, 0, 0.9], [2, 0, 0.9], [3, 0.9, 0.2]], '#5a4632'); this.person(g, 0, 0); } }
     const hill = (k, big) => (s, i) => i < 1 ? -0.95 : Math.pow(i / 7, 1.15) * (big + 26 * Math.sin(s / 240 + k) + 18 * Math.sin(s / 97 + k * 2)) + 4 * Math.sin(s / 41 + i * 1.7), green = ['#6a9a42', '#55883c', '#447638', '#396835'];
-    this.slope(-1, [96, 112, 128, 146, 166, 188, 212, 240], hill(-1, 66), green, { step: 20, trees: 7, from: 0, size: [7, 5] }); this.slope(1, [82, 96, 110, 126, 146, 168, 192, 220], hill(1, 84), green, { step: 20, trees: 7, from: 0, size: [7, 5] });
+    this.slope(-1, [96, 112, 128, 146, 166, 188, 212, 240], hill(-1, 66), green, { step: 20, trees: 7, from: 0, size: [7, 5], back: 330 }); this.slope(1, [82, 96, 110, 126, 146, 168, 192, 220], hill(1, 84), green, { step: 20, trees: 7, from: 0, size: [7, 5], back: 310 });
     /* people bent over planting rice */
-    this.every(24, s => { if (wet(s)) return; const k = r() < 0.5 ? -1 : 1; for (let i = 0; i < 4; i++) { const g = this.put(s + r() * 8, this.out(k, 12 + r() * 26), -0.95, r() * 6).solid, c = this.one(PICK); g.block(0, 0, 0, 0.3, 0.7, 0.28, '#4b4036'); g.ball(0, 0.86, -0.25, 0.4, 0.34, 0.8, c, { d: 0 }); g.cyl(0, 0.78, -0.66, 0.66, 0.24, '#d8b878', { n: 7, top: 0.1 }); } });
+    this.every(24, s => { if (wet(s)) return; const k = r() < 0.5 ? -1 : 1; for (let i = 0; i < 4; i++) { const g = this.put(s + r() * 8, this.out(k, 12 + r() * 26), -0.95, r() * 6).solid, c = this.one(PICK); for (const x of [-0.14, 0.14]) { g.block(x, 0, 0, 0.17, 0.8, 0.2, '#8a5f46'); g.tube([x * 1.4, 0.95, -0.75], [x * 1.2, 0.1, -0.95], 0.1, 0.08, '#8a5f46', { n: 4 }); } g.ball(0, 1.02, -0.35, 0.56, 0.46, 1.15, c, { d: 0 }); g.cyl(0, 0.92, -1.05, 0.85, 0.3, '#ecd3a0', { n: 7, top: 0.1 }); } });
     /* villages: tiled houses, coconut palms, mango trees */
     const village = s => Math.sin(s / 150) > -0.2;
     for (const k of [-1, 1]) { this.every(21, s => { if (wet(s, 22)) return; if (village(s + k * 60) && r() < 0.8) { this.strip(s - 8, s + 8, [[this.out(k, 4), -0.24, '#a5683e'], [this.out(k, 24), -0.5, null]], { step: 8 }); this.house(s, this.out(k, 14 + r() * 4), k); } else this.tree(this.put(s, this.out(k, 7 + r() * 5), -0.4).solid, 7 + r() * 4); }); this.every(8.5, s => { if (!wet(s) && r() < 0.66) this.palmTree(this.put(s, this.out(k, 6 + r() * 20), -0.6).solid, 8 + r() * 4.5, r() * 1.4 - 0.7); }); }
@@ -265,16 +274,17 @@ export const ROADS = {
     const { r, L, R, track: T } = this, t0 = 1890, t1 = 2180, inside = s => s > t0 - 15 && s < t1 + 1;
     this.barrier(); this.strip(-PRE, this.end, [[L, 0, '#6f6a60'], [L - 1, 0.05, '#5f7f45'], [L - 2.6, -0.1, null]]);
     /* cut basalt on the left, rising into cloud */
-    const N = [2.6, 4.2, 6.5, 11, 18, 28, 42, 60, 84], H = [-0.1, 2.6, 6.4, 8.6, 17, 25, 41, 60, 84], open = s => (s < 120 ? Math.max(0.12, (s + 200) / 320) : s > 3560 ? Math.max(0.1, 1 - (s - 3560) / 260) : 1), cliff = (s, i) => i ? H[i] * (0.72 + 0.22 * Math.sin(s / 73) + 0.12 * Math.sin(s / 27 + i)) * open(s) + (i < 5 ? 0.9 * Math.sin(s * 1.7 + i * 2.3) * open(s) : 0) : -0.1;
-    this.slope(-1, N, cliff, ['#4b4846', '#625d57', '#4f7a3a', '#565248', '#477a36', '#3f7033', '#386630', '#345f2f'], { step: 10, skip: inside, trees: 4.2, from: 3, size: [5, 5], tint: '#6a6a58' });
-    this.every(5, s => { if (inside(s)) return; const i = 1 + ((r() * 2) | 0), g = this.put(s, L - N[i] - 0.3, cliff(s, i) * (0.2 + r() * 0.8), r() * 6).solid; if (r() < 0.55) g.ball(0, 0, 0, 1.6 + r() * 2, 1 + r() * 1.6, 2 + r() * 2, this.one(['#4f4a47', '#5f5952', '#6a645a']), { d: 0 }); else g.ball(0, 0, 0, 1.6, 1.1, 2, this.one(LEAF), { d: 0, shade: 0.4 }); });
+    const N = [2.6, 4.2, 6.5, 11, 18, 28, 42, 60, 84], H = [-0.1, 2.6, 6.4, 8.6, 17, 25, 41, 60, 84], open = s => (s < 200 ? Math.max(0.04, (s - 88) / 112) : s > 3520 ? Math.max(0.04, 1 - (s - 3520) / 125) : 1), cliff = (s, i) => i ? H[i] * (0.72 + 0.22 * Math.sin(s / 73) + 0.12 * Math.sin(s / 27 + i)) * open(s) + (i < 5 ? 0.9 * Math.sin(s * 1.7 + i * 2.3) * open(s) : 0) : -0.1;
+    this.slope(-1, N, cliff, ['#4b4846', '#625d57', '#4f7a3a', '#565248', '#477a36', '#3f7033', '#386630', '#345f2f'], { step: 10, skip: inside, gap: [t0, t1], trees: 4.2, from: 3, size: [5, 5], tint: '#6a6a58', back: 140 });
+    this.every(5, s => { if (inside(s) || open(s) < 0.5) return; const i = 1 + ((r() * 2) | 0), g = this.put(s, L - N[i] - 0.3, cliff(s, i) * (0.2 + r() * 0.8), r() * 6).solid; if (r() < 0.55) g.ball(0, 0, 0, 1.6 + r() * 2, 1 + r() * 1.6, 2 + r() * 2, this.one(['#4f4a47', '#5f5952', '#6a645a']), { d: 0 }); else g.ball(0, 0, 0, 1.6, 1.1, 2, this.one(LEAF), { d: 0, shade: 0.4 }); });
     /* the valley on the right, falling away into mist */
     const V = [0.7, 3, 10, 24, 44, 70, 100, 140], D = [-0.1, -0.5, -6, -18, -33, -47, -56, -60], deep = s => (s < 200 ? Math.max(0.03, s / 200) : s > 3500 ? Math.max(0.03, 1 - (s - 3500) / 220) : 1);
-    this.slope(1, V, (s, i) => D[i] * deep(s) * (0.85 + 0.15 * Math.sin(s / 60)) + (i > 2 ? 2 * Math.sin(s / 21 + i) : 0), ['#5f8a45', '#4f8338', '#457a35', '#3f7033', '#3a6a33'], { step: 10, skip: inside, trees: 4.5, from: 1, size: [6, 6] });
+    this.slope(1, V, (s, i) => D[i] * deep(s) * (0.85 + 0.15 * Math.sin(s / 60)) + (i > 2 ? 2 * Math.sin(s / 21 + i) : 0), ['#5f8a45', '#4f8338', '#457a35', '#3f7033', '#3a6a33'], { step: 10, skip: inside, gap: [t0, t1], trees: 4.5, from: 1, size: [6, 6] });
     this.parapet(1, -PRE, t0, '#e9e5d6'); this.parapet(1, t1, this.end, '#e9e5d6'); this.every(3, (s, i) => { if (!inside(s)) this.put(s, R + 0.32, 0.95).solid.block(0, 0, 0, 0.45, 0.22, 1.4, i % 2 ? '#1d1e22' : '#f6c21a'); });
     this.tunnel(t0, t1, 26, { rock: ['#477a36', '#3f7033', '#5f5b50'], face: '#8d877c', wide: 66 });
     /* waterfalls */
-    for (const [s, w] of [[330, 5], [640, 4], [905, 6.5], [1215, 7], [1560, 4.5], [2440, 6], [2760, 4.5], [3040, 7], [3330, 5]]) { const path = []; for (let i = 7; i >= 0; i--) { const p = T.pos(s, L - this.tuck(s, -1, N[i]) + 0.25, cliff(s, i) + 0.3, {}); path.push([p.x, p.y, p.z, Math.sin(p.h), -Math.cos(p.h)]); } this.cascade(path, w); const g = this.put(s, L - 2.3, -0.05).solid; g.shine = 0.9; g.cyl(0, 0, 0, w * 2, 0.08, '#9fb9bd', { n: 10 }); g.shine = 0; }
+    for (const [s, w] of [[330, 5], [640, 4], [905, 6.5], [1215, 7], [1560, 4.5], [2440, 6], [2760, 4.5], [3040, 7], [3330, 5]]) { const path = []; for (let i = 7; i >= 0; i--) { const d = this.tuck(s, -1, N[i]), p = T.pos(s, L - d + 0.25, cliff(s, i) * d / N[i] + 0.3, {}); path.push([p.x, p.y, p.z, Math.sin(p.h), -Math.cos(p.h)]); } this.cascade(path, w);
+      for (let q = s - w; q < s + w; q += 1.5) { /* the water runs off in the roadside drain */ const g = this.block(q).solid, P = (a, x, y) => { const p = T.pos(a, x, y); return [p.x, p.y, p.z]; }; g.base.identity(); g.shine = 0.9; g.quad(P(q, L - 2.9, 0.05), P(q, L - 0.8, 0.07), P(q + 1.5, L - 0.8, 0.07), P(q + 1.5, L - 2.9, 0.05), '#9fb9bd'); g.shine = 0; } }
     this.every(44, s => { if (!inside(s)) this.lamp(s, L - 0.6, 1, 8); }); for (const s of [90, 1120, 2300]) { const b = this.put(s, L - 2, 0.2, 0.3); b.solid.tube([0, 0, -0.1], [0, 2.4, -0.1], 0.12, 0.12, '#596069', { n: 4 }); b.sign.sign(0, 3, 0, 3.6, 1.04, signs().ghat, 0.3); }
     /* hot corn and chikki at the viewpoints, and day trippers */
     for (const s of [1040, 1290, 2290, 3420]) { this.stall(s, L - 2.2, -1); for (let i = 0; i < 4; i++) this.person(this.put(s + 4 + i * 1.3, L - 1.6 - r(), 0.1).solid, 0, 0); }
