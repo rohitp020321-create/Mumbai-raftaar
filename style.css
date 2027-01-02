@@ -44,7 +44,7 @@ h1 span{display:block;color:var(--taxi);font-size:.74em;line-height:1.05}
 #modes .dot::after{content:"";position:absolute;top:5px;right:5px;width:10px;height:10px;border-radius:50%;background:var(--taxi)}
 #modes .dot[aria-pressed=true]::after{background:var(--red)}
 #home:is([data-mode=endless],[data-mode=daily]) .arrow{display:none}
-#kind{position:absolute;left:calc(var(--l) + 16px);bottom:100%;margin-bottom:6px;padding:5px;border-radius:12px 12px 0 0;background:var(--red);margin:0}#kind button{min-width:84px;min-height:44px}
+#kind,#sample{position:absolute;left:calc(var(--l) + 16px);bottom:100%;margin-bottom:6px;padding:5px;border-radius:12px 12px 0 0;background:var(--red);margin:0}#kind button,#sample button{min-width:84px;min-height:44px}
 #home.car #modes{gap:4px}#home.car #modes button{flex:1 1 auto;padding-inline:3px;font-size:clamp(17px,5vw,21px)}
 .panel{position:absolute;inset:auto 0 0;background:var(--red);padding:16px calc(var(--r) + 16px) calc(var(--b) + 18px) calc(var(--l) + 16px);display:grid;gap:10px;border-top:6px solid var(--taxi)}
 .pick{display:flex;align-items:center;gap:10px;text-align:center}
@@ -171,7 +171,7 @@ body[data-screen=home] #toast{bottom:auto;top:calc(var(--t) + 116px)}
 @media(orientation:landscape){
   .panel{inset:0 auto 0 0;width:min(46vw,420px);border-top:0;border-right:6px solid var(--taxi);align-content:center;padding-top:calc(var(--t) + 12px);padding-right:16px;overflow-y:auto}
   #home.car #modes button{font-size:clamp(16px,2.5vw,21px)}
-  #kind{position:fixed;left:calc(min(46vw,420px) + 16px);bottom:calc(var(--b) + 14px);border-radius:12px}
+  #kind,#sample{position:fixed;left:calc(min(46vw,420px) + 16px);bottom:calc(var(--b) + 14px);border-radius:12px}
   .logo{left:min(46vw,420px)}body[data-screen=home] #toast{left:calc(50% + min(23vw,210px));max-width:48vw;top:auto;bottom:calc(var(--b) + 82px)}h1{font-size:clamp(34px,13vh,60px)}
   .pick h2{font-size:clamp(28px,8.5vh,44px)}
   .speed{bottom:calc(var(--b) + 120px)}
@@ -186,3 +186,5 @@ body[data-screen=home] #toast{bottom:auto;top:calc(var(--t) + 116px)}
 /* no touch screen at all: keys do the steering */
 @media not all and (any-pointer:coarse){#pad,#brake{display:none}.thumbs{grid-template-columns:150px}}
 @media(prefers-reduced-motion:reduce){#glow::before,#glow::after{animation:none;opacity:.5}#big.hit,#pops p{animation-duration:.01s;animation-fill-mode:none}.stars .new .star{animation:none}}
+/* sample of the new look: one car, one road, and a switch to compare it with the old look */
+.sampled #kind{display:none}.sampled #prev,.sampled #next,.sampled #b-prev,.sampled #b-next{visibility:hidden}

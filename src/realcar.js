@@ -1,0 +1,154 @@
+/* Realistic cars: reads the small model files and paints them. One drawing call for the body, one for the glass, one per wheel. */
+import * as THREE from '../vendor/three.js';
+import { G, LIB } from './realgl.js';
+
+/* name: [colour, metal, roughness, clear coat, glow] */
+const LOOK = {
+  paint: ['#d9252a', 0.45, 0.40, 1, 0], gloss: ['#060607', 0, 0.25, 1, 0], trim: ['#0b0b0c', 0, 0.55, 0, 0], panel: ['#08080a', 0, 0.28, 0.8, 0], pocket: ['#050506', 0, 0.8, 0, 0], gap: ['#020202', 0, 0.9, 0, 0], carbon: ['#101114', 0.25, 0.36, 0.7, 0],
+  tail: ['#5c0604', 0, 0.25, 1, 1], dark: ['#030304', 0, 0.88, 0, 0], chrome: ['#b9bcc2', 1, 0.16, 0, 0], white: ['#e8eef5', 0, 0.3, 1, 2], drl: ['#e8eef5', 0, 0.3, 1, 3], mirror: ['#d8dce2', 1, 0.03, 0, 0], seat: ['#2a1512', 0, 0.7, 0, 0], plate: ['#ffffff', 0, 0.45, 0, 4], helmet: ['#e9e4d6', 0, 0.2, 1, 0],
+  tyre: ['#131315', 0, 0.82, 0, 0], rim: ['#9da1a8', 1, 0.24, 0, 0], rimdark: ['#1c1d21', 0.9, 0.34, 0, 0], disc: ['#6f7277', 1, 0.38, 0, 0], caliper: ['#e2a100', 0, 0.3, 1, 0], glass: ['#06080a', 0, 0.02, 0, 0], lens: ['#0b0c0e', 0, 0.02, 0, 0],
+  window: ['#07090b', 0, 0.06, 1, 0], lampf: ['#8f959c', 0.6, 0.22, 1, 0], paint2: ['#f0b21c', 0, 0.38, 1, 0], steel: ['#8d9095', 0.85, 0.42, 0, 0], sign0: ['#e9dcae', 0, 0.45, 0, 0], white0: ['#c8c4c0', 0, 0.2, 1, 0], litwin: ['#0a0b0d', 0, 0.08, 1, 5], board: ['#101012', 0, 0.4, 0, 6], advert: ['#ffffff', 0, 0.4, 0.3, 7],
+  navy: ['#0c2a6e', 0, 0.35, 1, 0], sign1: ['#ffffff', 0, 0.35, 1, 8], beacon: ['#ffffff', 0, 0.2, 1, 9],
+};
+const NAMES = Object.keys(LOOK), SEE = new Set(['glass', 'lens']), PAINT = NAMES.indexOf('paint');
+/* Shared by all cars: the live mirror picture and whether to use it. */
+export const carLight = { uLive: { value: null }, uNear: { value: 0 } };
+
+const VERT = `uniform mat4 uShadeM; uniform vec4 uA[${NAMES.length}], uB[${NAMES.length}]; attribute vec4 part; varying vec3 vP, vS; centroid varying vec3 vN; varying vec2 vUv; varying vec4 vA, vB; varying float vAo;
+#ifdef FLEET
+attribute vec3 axle; attribute vec4 iA, iB, iC; varying vec4 vI, vC;
+#endif
+void main(){ mat4 m = modelMatrix; vec3 p = position, f = normal;
+  #ifdef USE_INSTANCING
+  m = m * instanceMatrix;
+  #endif
+  int k = int(part.y * 255. + .5); vA = uA[k]; vB = uB[k]; vAo = part.x; vUv = uv;
+  #ifdef FLEET
+  /* wheels turn here; colour, lamps, plates and boards come with each vehicle */
+  if (axle.z > .5) { float c = cos(iB.x), s = sin(iB.x); vec2 d = p.yz - axle.xy; p.yz = axle.xy + vec2(d.x * c - d.y * s, d.x * s + d.y * c); f.yz = vec2(f.y * c - f.z * s, f.y * s + f.z * c); }
+  if (k == ${PAINT}) vA = vec4(iA.rgb, .12); vI = vec4(iA.w, iB.yzw); int g = int(vB.z + .5); vC = vec4(0.);
+  if (g == 4) vUv = (vec2(mod(iC.x, 4.), floor(iC.x / 4.)) + vec2(uv.x, 1. - uv.y)) * vec2(.25, .0625); else if (g == 6) vUv = vec2(0., .1875) + (vec2(mod(iC.y, 2.), floor(iC.y / 2.)) + vec2(uv.x, 1. - uv.y)) * vec2(.5, .09375); else if (g == 7) vUv = vec2(0., .5625) + (vec2(mod(iC.z, 2.), floor(iC.z / 2.)) + vec2(uv.x, 1. - uv.y)) * vec2(.5, .125); else if (g == 8) vUv = vec2(uv.x * .5, .9375 + (1. - uv.y) * .0625);
+  #else
+  /* a car of its own has one picture: plate above, name below */
+  if (vB.z > 7.5 && vB.z < 8.5) vUv.y = uv.y * .5; else if (vB.z > 3.5 && vB.z < 4.5) vUv.y = .5 + uv.y * .5;
+  #endif
+  vec4 w = m * vec4(p, 1.); vP = w.xyz; vN = normalize(mat3(m) * f); vS = (uShadeM * vec4(vP + vN * .05, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+const FRAG = `${LIB} uniform samplerCube uLive; uniform float uNear, uFade, uBrake, uSelf; uniform sampler2D tPlate; varying vec3 vP, vS; centroid varying vec3 vN; varying vec2 vUv; varying vec4 vA, vB; varying float vAo;
+#ifdef FLEET
+varying vec4 vI, vC;
+#endif
+/* The live picture of the street near the car, or the plain sky on lighter settings. */
+vec3 seen(vec3 r, float rough){ return uNear * uSelf < .5 ? mirror(r, rough) : textureLod(uLive, r, clamp(log2(rough * rough * 190. + .5), 0., 6.5)).rgb; }
+vec3 skin(vec3 alb, vec3 n, vec3 v, float rough, float metal, float ao, float sun, float coat){ float nv = clamp(dot(n, v), .001, 1.), nl = max(dot(n, uSun), 0.); vec3 f0 = mix(vec3(.04 * (1. - coat)), alb, metal), r = reflect(-v, n); vec2 k = dfg(rough, nv); k.y *= mix(1., metal * .25, coat);
+  return alb * (1. - metal) * (skyLight(n) * ao + uSunC * (nl * sun)) + seen(r, rough) * (f0 * k.x + k.y) * hideSpec(nv, ao, rough) + uSunC * sun * glint(n, v, rough, f0); }
+void main(){
+  #ifdef FLEET
+  float seed = vI.x, brake = vI.y, fade = vI.z;
+  #else
+  float seed = .3, brake = uBrake, fade = uFade;
+  #endif
+  if (fade > 0. && ign(gl_FragCoord.xy) < fade) discard;
+  vec3 v = normalize(cameraPosition - vP), n = normalize(vN), alb = vA.rgb, glow = vec3(0.); if (dot(n, v) < 0.) n = normalize(n - v * dot(n, v) * 1.02);
+  vec3 a = dFdx(n), b = dFdy(n); float wide = min(.18, .4 * (dot(a, a) + dot(b, b))), rough = sqrt(vB.x * vB.x + wide), nv = clamp(dot(n, v), .001, 1.), sun = sunAt(vS) * mix(smoothstep(.12, .6, vAo), 1., uShadePx.w), F = .04 + .96 * pow(1. - nv, 5.) * (1. - wide * 4.4); vec3 r = reflect(-v, n);
+  #ifdef SEE
+  /* glass: a bright mirror at a slant, a dark window face on */
+  float s = smoothstep(0., .5, vAo); vec3 c = seen(r, .03) * F + uSunC * sun * glint(n, v, .05, vec3(.04)); float al = clamp(vB.w + F, 0., 1.); c += alb * skyLight(n) * al; c = haze(c, vP); gl_FragColor = vec4(c, al);
+  #else
+  if (vB.z > 8.5) { /* police light bar: red and blue take turns, two quick flashes each */
+    float side = step(.5, vUv.x), t = fract(uT * 1.35 + side * .5 + seed), on = step(t, .07) + step(.14, t) * step(t, .21) + step(.28, t) * step(t, .35); alb = mix(vec3(.32, .012, .008), vec3(.008, .03, .36), side); glow = mix(vec3(13., .30, .12), vec3(.16, .75, 15.), side) * (.03 + on); }
+  else if (vB.z > 6.5) { alb = texture2D(tPlate, vUv).rgb; alb *= alb; } else if (vB.z > 5.5) { vec3 t = texture2D(tPlate, vUv).rgb; alb = vec3(.01); glow = t * t * (1.2 + 1.6 * uLit); }
+  else if (vB.z > 4.5) { /* a bus at dusk: lamps along the ceiling, seat backs, heads against the light */
+    float u = vUv.x * 15.4, k = fract(u) - .5, h = vUv.y, r = hash(vec2(floor(u), floor(seed * 91.))); float dark = max(smoothstep(.36, .33, h) * smoothstep(.42, .39, abs(k)), smoothstep(.15, .12, length(vec2(k + (r - .5) * .2, (h - .47) * .62))) * step(r, .62)); dark = max(dark, smoothstep(.24, .20, abs(k + (r - .5) * .2)) * smoothstep(.36, .30, h) * step(r, .62));
+    glow = vec3(1., .80, .52) * mix(.28, 1.05, h * h) * (1. - .86 * dark) * uLit * 1.5; alb *= .5; }
+  else if (vB.z > 3.5) { alb = texture2D(tPlate, vUv).rgb; alb *= alb; } else if (vB.z > 2.5) glow = vec3(5., 5.5, 6.2); else if (vB.z > 1.5) glow = vec3(4.2, 4.1, 3.9) * mix(.15, 1., uLit); else if (vB.z > .5) glow = vec3(3.1, .10, .05) * (.06 + .8 * uLit + brake * 3.4);
+  vec3 c = skin(alb, n, v, rough, vA.a, vAo, sun, vB.y);
+  if (vB.y > 0.) { float h = hideSpec(nv, vAo, .05), t = sqrt(.0009 + wide); c = c * (1. - F * vB.y) + (seen(r, t) * F * h + uSunC * sun * glint(n, v, max(t, .07), vec3(.05))) * vB.y; }
+  gl_FragColor = vec4(haze(c + glow, vP), 0.);
+  #endif
+}`;
+
+/* One small file per car: a header, then places with baked shade, facings, picture spots and triangles. */
+export function readModel(b) {
+  const n = new DataView(b).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), v = head.vertices; let o = 4 + n; const P = new Uint16Array(b, o, v * 4); o += v * 8; const N = new Int16Array(b, o, v * 4); o += v * 8; const U = new Uint16Array(b, o, v * 2); o += v * 4; const I = head.wide ? new Uint32Array(b, o, head.indices) : new Uint16Array(b, o, head.indices), { lo, hi } = head;
+  const geo = (group, want) => {
+    const ps = head.groups[group].filter(p => want(p[0])), nv = ps.reduce((a, p) => a + p[2], 0), ni = ps.reduce((a, p) => a + p[4], 0); if (!ni) return null;
+    const pos = new Float32Array(nv * 3), nor = new Int16Array(nv * 4), uv = new Uint16Array(nv * 2), part = new Uint8Array(nv * 4), ix = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni); let a = 0, t = 0;
+    for (const [name, v0, vn, i0, c] of ps) { const id = NAMES.indexOf(name); for (let i = 0; i < vn; i++) { const q = (v0 + i) * 4; for (let k = 0; k < 3; k++) pos[(a + i) * 3 + k] = lo[k] + P[q + k] / 65535 * (hi[k] - lo[k]); part[(a + i) * 4] = P[q + 3] >> 8; part[(a + i) * 4 + 1] = id; } nor.set(N.subarray(v0 * 4, (v0 + vn) * 4), a * 4); uv.set(U.subarray(v0 * 2, (v0 + vn) * 2), a * 2); for (let i = 0; i < c; i++) ix[t + i] = I[i0 + i] + a; a += vn; t += c; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2, true)); g.setAttribute('part', new THREE.BufferAttribute(part, 4, true)); g.setIndex(new THREE.BufferAttribute(ix, 1)); g.computeBoundingSphere(); return g;
+  };
+  const kept = {}, get = (group, tag = '', want = () => true) => kept[group + tag] ||= head.groups[group] ? geo(group, want) : null;
+  return { head, get, body: o => get('body', `s${o || ''}`, n => !SEE.has(n) && !(o || '').includes(n)), glass: () => get('body', 'g', n => SEE.has(n)), wheels: () => head.wheels.map(w => ({ ...w, spin: get(w.name), still: get(`${w.name}-still`) })) };
+}
+
+/* All the everyday vehicles in one file: a list of where each starts, then the models. */
+export function readFleet(b) { const n = new DataView(b).getUint32(0, true), ix = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), out = {}; for (const [k, [o, l]] of Object.entries(ix)) out[k] = readModel(b.slice(4 + n + o, 4 + n + o + l));
+  /* the police drive the same SUV, with its own band, name and lights on top */
+  for (const f of ['', '_far']) { const car = out[`suv${f}`], kit = out[`polkit${f}`], kept = {}; out[`police${f}`] = { ...car, body: o => kept[o || ''] ||= fuse(car.body(o), kit.body()) }; delete out[`polkit${f}`]; } return out; }
+function fuse(a, b) {
+  const g = new THREE.BufferGeometry(), n = a.attributes.position.count; for (const k of ['position', 'normal', 'uv', 'part']) { const p = a.attributes[k], q = b.attributes[k], t = new p.array.constructor(p.array.length + q.array.length); t.set(p.array); t.set(q.array, p.array.length); g.setAttribute(k, new THREE.BufferAttribute(t, p.itemSize, p.normalized)); }
+  const i = a.index.array, j = b.index.array, t = new (n + b.attributes.position.count > 65535 ? Uint32Array : Uint16Array)(i.length + j.length); t.set(i); for (let k = 0; k < j.length; k++) t[i.length + k] = j[k] + n; g.setIndex(new THREE.BufferAttribute(t, 1)); g.computeBoundingSphere(); return g;
+}
+
+/* Body and four wheels as one piece, each wheel remembering its axle so it can turn while drawn in one go. */
+function whole(m) {
+  const list = [[m.body(), 0]]; for (const w of m.wheels()) { w.spin.computeBoundingBox(); const r = w.spin.boundingBox.max.y; for (const x of [-1, 1]) list.push([w.spin, { x: x * w.x, y: r, z: w.z, f: x }]); }
+  const nv = list.reduce((a, [g]) => a + g.attributes.position.count, 0), ni = list.reduce((a, [g]) => a + g.index.count, 0), P = new Float32Array(nv * 3), N = new Int16Array(nv * 4), U = new Uint16Array(nv * 2), A = new Uint8Array(nv * 4), X = new Float32Array(nv * 3), I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni); let v = 0, t = 0;
+  for (const [g, w] of list) { const p = g.attributes.position.array, n = g.attributes.normal.array, c = p.length / 3, s = w ? w.f : 1; for (let i = 0; i < c; i++) { const a = (v + i) * 3; P[a] = p[i * 3] * s + (w ? w.x : 0); P[a + 1] = p[i * 3 + 1] + (w ? w.y : 0); P[a + 2] = p[i * 3 + 2] * s + (w ? w.z : 0); N[(v + i) * 4] = n[i * 4] * s; N[(v + i) * 4 + 1] = n[i * 4 + 1]; N[(v + i) * 4 + 2] = n[i * 4 + 2] * s; if (w) { X[a] = w.y; X[a + 1] = w.z; X[a + 2] = 1; } } U.set(g.attributes.uv.array, v * 2); A.set(g.attributes.part.array, v * 4); const ix = g.index.array; for (let i = 0; i < ix.length; i++) I[t + i] = ix[i] + v; v += c; t += ix.length; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2, true)); g.setAttribute('part', new THREE.BufferAttribute(A, 4, true)); g.setAttribute('axle', new THREE.BufferAttribute(X, 3)); g.setIndex(new THREE.BufferAttribute(I, 1)); return g;
+}
+
+const HUES = ['#e9e7e1', '#b9bdc2', '#7b1f26', '#24477c', '#3b3f45', '#a8482a', '#dedcd6', '#2a5a4c', '#c9b98f', '#17191d', '#8a1418', '#6d7278'], WHITE = ['MH 01 BT 4412', 'MH 02 DN 7306', 'MH 03 CK 1985', 'MH 04 GE 2210', 'MH 43 AR 9071', 'MH 01 CV 0786', 'MH 12 PF 5540', 'MH 02 EX 3129'], YELLOW = ['MH 01 BD 6624', 'MH 01 AT 8120', 'MH 02 BQ 2357', 'MH 01 LA 5036'], BOARDS = ['132  Colaba', '66  Sion', '1 LTD  Mahim', '33  Worli', 'TAXI', '203  Juhu', '505  Vashi', 'TAXI'];
+const ADS = [['#0f6e6a', '#ffffff', 'Chhatri House', 'Umbrellas. June to September.'], ['#7a1f4b', '#ffe9c7', 'Masala & Sons', 'Since your nani was young'], ['#14305c', '#ffffff', 'Kala Ghoda Books', 'Read more. Honk less.'], ['#c75b12', '#fff6e6', 'Irani Chai', 'One more cup, please'], ['#2d5a1e', '#f4ffe8', 'Alphonso Direct', 'Ratnagiri to your door'], ['#101114', '#f6b90f', 'Mumbai Raftaar', 'Race you to Chowpatty']];
+/* One picture with every plate, route board and poster. */
+function wall() {
+  const c = document.createElement('canvas'); c.width = c.height = 1024; const x = c.getContext('2d'), say = (t, X, Y, w, size, hue, f = 'Teko') => { x.font = `700 ${size}px ${f}, sans-serif`; x.fillStyle = hue; x.fillText(t, X, Y, w); }; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#000'; x.fillRect(0, 0, 1024, 1024);
+  [...WHITE, ...YELLOW].forEach((t, i) => { const X = i % 4 * 256, Y = (i >> 2) * 64; x.fillStyle = i < 8 ? '#f2f2ec' : '#f4b81a'; x.fillRect(X, Y, 256, 64); x.strokeStyle = '#1a1a1a'; x.lineWidth = 3; x.strokeRect(X + 4, Y + 4, 248, 56); say(t, X + 128, Y + 36, 232, 52, '#141416'); });
+  BOARDS.forEach((t, i) => { const X = i % 2 * 512, Y = 192 + (i >> 1) * 96; if (t === 'TAXI') { x.fillStyle = '#f3e6b2'; x.fillRect(X, Y, 512, 96); say(t, X + 256, Y + 54, 400, 96, '#16161a'); } else { x.fillStyle = '#0a0a0b'; x.fillRect(X, Y, 512, 96); say(t, X + 256, Y + 54, 470, 84, '#ff9d1e'); } });
+  ADS.forEach(([bg, fg, a, b], i) => { const X = i % 2 * 512, Y = 576 + (i >> 1) * 128; x.fillStyle = bg; x.fillRect(X, Y, 512, 128); say(a, X + 256, Y + 50, 470, 78, fg); say(b, X + 256, Y + 102, 470, 30, fg, 'Mukta'); });
+  badge(x, 0, 960, 512, 64); const t = new THREE.CanvasTexture(c); t.flipY = false; t.anisotropy = 4; return t;
+}
+function badge(x, X, Y, w, h) { x.fillStyle = '#0c2a6e'; x.fillRect(X, Y, w, h); x.fillStyle = '#ffffff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = `700 ${h * 1.02}px Teko, sans-serif`; x.fillText('POLICE', X + w * 0.27, Y + h * 0.57, w * 0.44); x.font = `700 ${h * 0.74}px Mukta, sans-serif`; x.fillStyle = '#f6c21c'; x.fillText('पोलीस', X + w * 0.76, Y + h * 0.52, w * 0.38); }
+
+/* Every car, cab and bus on the road, drawn together: full close up, simple further away. */
+export class Fleet {
+  constructor(models) {
+    this.own = []; const u = { ...G, uA: { value: lookA() }, uB: { value: lookB() }, uFade: { value: 0 }, uBrake: { value: 0 }, uSelf: { value: 0 }, tPlate: { value: wall() }, uLive: { value: null }, uNear: { value: 0 } }; this.mat = new THREE.ShaderMaterial({ uniforms: u, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, defines: { FLEET: '' } }); this.group = new THREE.Group(); this.kinds = {}; this.v = new THREE.Vector3();
+    for (const k of Object.keys(models).filter(k => !k.endsWith('_far'))) { const near = whole(models[k]), far = whole(models[`${k}_far`]), W = models[k].wheels()[0]; this.kinds[k] = { r: W.spin.boundingBox.max.y, near: this.herd(near, 12), far: this.herd(far, 40), seen: this.herd(far, 12, true) }; }
+  }
+  herd(geo, n, mirror = false) { const g = geo.clone(); for (const a of ['iA', 'iB', 'iC']) { const b = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); b.setUsage(THREE.DynamicDrawUsage); g.setAttribute(a, b); } const m = new THREE.InstancedMesh(g, this.mat, n); m.frustumCulled = false; m.count = 0; m.max = n; m.castShadow = !mirror; m.receiveShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (mirror) m.layers.set(2); this.group.add(m); this.own.push(m, g); return m; }
+  has(kind) { return kind in this.kinds; }
+  /* A stand-in the game can move about; the drawing happens here. */
+  proxy(kind, v) { const o = new THREE.Group(); o.userData = { real: true, fleet: kind, v }; return o; }
+  draw(list, cam, near, dt) {
+    for (const k of Object.values(this.kinds)) for (const h of ['near', 'far', 'seen']) k[h].count = 0; const e = cam.position, d = cam.getWorldDirection(this.v), dx = d.x, dz = d.z;
+    for (const o of list) {
+      if (!o.visible || !o.parent) continue; const u = o.userData, K = this.kinds[u.fleet], x = o.position.x - e.x, z = o.position.z - e.z, l = Math.hypot(x, z); if (u.hue === undefined) { const r = Math.random(); u.seed = r; u.hue = u.fleet === 'police' ? '#eef0ee' : u.fleet === 'taxi' ? '#121214' : u.fleet.endsWith('bus') ? '#b5121a' : HUES[(r * HUES.length) | 0]; const q = Math.random; u.cell = [u.fleet === 'taxi' || u.fleet.endsWith('bus') ? 8 + ((q() * 4) | 0) : (q() * 8) | 0, u.fleet === 'taxi' ? 4 : [0, 1, 2, 3, 5, 6][(q() * 6) | 0], (q() * 6) | 0]; u.rgb = deep(u.hue); u.roll = 0; }
+      if (u.px !== undefined) { const m = Math.hypot(o.position.x - u.px, o.position.z - u.pz); if (m < 6) { u.roll -= m / K.r; const v = dt > 0 ? m / dt : 0; u.brake = (u.brake || 0) * 0.9 + (u.was - v > 0.12 && dt > 0 ? 0.1 : 0); u.was = v; } } u.px = o.position.x; u.pz = o.position.z;
+      if (l > 620) continue; o.updateMatrix(); const ahead = x * dx + z * dz; if (ahead > -16 || l < 30) this.put(l < near ? K.near : K.far, o, u); if (l < 45) this.put(K.seen, o, u);
+    }
+    for (const k of Object.values(this.kinds)) for (const h of ['near', 'far', 'seen']) { const m = k[h]; m.visible = m.count > 0; if (m.count) { m.instanceMatrix.needsUpdate = true; for (const a of ['iA', 'iB', 'iC']) m.geometry.attributes[a].needsUpdate = true; } }
+  }
+  put(m, o, u) { const i = m.count; if (i >= m.max) return; m.count++; o.matrix.toArray(m.instanceMatrix.array, i * 16); const g = m.geometry.attributes; g.iA.setXYZW(i, ...u.rgb, u.seed); g.iB.setXYZW(i, u.roll % 6.2831853, Math.min(1, u.brake || 0), [0, 0.3, 0.55, 0.78][u.veil || 0], 0); g.iC.setXYZW(i, ...u.cell, 0); }
+  dispose() { for (const o of this.own) o.dispose(); this.mat.dispose(); this.group.removeFromParent(); }
+}
+
+/* Indian number plate: MH 01 over BR 0007. */
+function plateOf(text = 'MH 01|BR 0007') {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const x = c.getContext('2d'); x.fillStyle = '#f4f4ef'; x.fillRect(0, 0, 512, 128); x.strokeStyle = '#1a1a1a'; x.lineWidth = 6; x.strokeRect(7, 7, 498, 114); x.fillStyle = '#1c3f94'; x.fillRect(18, 60, 34, 44); x.fillStyle = '#fff'; x.font = '700 17px Mukta, sans-serif'; x.textAlign = 'center'; x.fillText('IND', 35, 98); x.fillStyle = '#141416'; x.font = '700 104px Teko, sans-serif'; x.textBaseline = 'middle'; x.fillText(text.replace('|', ' '), 278, 72, 430); badge(x, 0, 128, 512, 128);
+  const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
+}
+/* Swap between the full and the simpler model. */
+export function thin(o, on) { const u = o.userData; if (!u.swaps || u.thin === on) return; u.thin = on; for (const [m, a, b] of u.swaps) m.geometry = on ? b : a; }
+const LIN = new THREE.Color(), rgb = c => { LIN.set(c); return [LIN.r, LIN.g, LIN.b]; };
+
+const deep = c => rgb(c).map(x => x * 0.72);
+const lookA = (paint = LOOK.paint[0]) => NAMES.map(n => { const [c, m] = LOOK[n]; return new THREE.Vector4(...(n === 'paint' ? deep(paint) : rgb(c)), m); }), lookB = () => NAMES.map(n => { const l = LOOK[n]; return new THREE.Vector4(l[2], l[3], l[4], n === 'glass' ? 0.86 : n === 'lens' ? 0.12 : 0); });
+
+/* A car you can steer: body, glass and wheels move on their own. leave: parts not wanted. less: a simpler model of the same car, for far away and for weak phones. */
+export function makeRealCar(model, { paint = '#d9252a', plateText, self = true, size, leave = '', roof, less } = {}) {
+  const own = { uA: { value: lookA(paint) }, uB: { value: lookB() }, uFade: { value: 0 }, uBrake: { value: 0 }, uSelf: { value: self ? 1 : 0 }, tPlate: { value: plateOf(plateText) }, ...carLight }, u = { ...G, ...own }; if (roof) own.uA.value[NAMES.indexOf('paint2')].set(...rgb(roof), 0.1);
+  const solid = new THREE.ShaderMaterial({ uniforms: u, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide }), clear = new THREE.ShaderMaterial({ uniforms: u, vertexShader: VERT, fragmentShader: FRAG, defines: { SEE: '' }, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+  const g = new THREE.Group(), shell = new THREE.Group(), body = new THREE.Mesh(model.body(leave), solid), pane = model.glass(), wheels = [], thin = less?.wheels(), swaps = less ? [[body, body.geometry, less.body(leave)]] : [], o = size || { L: 4.4, W: 1.9, H: 1.12, r: 0.35, tyre: 0.32, tail: 0.6 }; body.castShadow = body.receiveShadow = true; shell.add(body); if (pane) { const glass = new THREE.Mesh(pane, clear); glass.renderOrder = 2; shell.add(glass); } g.add(shell);
+  for (const [i, w] of model.wheels().entries()) { w.spin.computeBoundingBox(); const r = w.spin.boundingBox.max.y; for (const x of [-1, 1]) { const turn = new THREE.Group(), m = new THREE.Mesh(w.spin, solid), side = new THREE.Group(), roll = new THREE.Group(); if (thin?.[i]?.spin) swaps.push([m, w.spin, thin[i].spin]); side.rotation.y = x < 0 ? Math.PI : 0; m.castShadow = true; turn.position.set(x * (w.x || 0.972 - w.w / 2), r, w.z); roll.add(side); side.add(m); turn.add(roll); if (w.still) { const keep = new THREE.Group(); keep.rotation.y = x < 0 ? Math.PI : 0; keep.add(new THREE.Mesh(w.still, solid)); turn.add(keep); } g.add(turn); wheels.push({ turn, m: roll, front: w.z < 0 }); } }
+  g.userData = { car: true, real: true, shell, wheels, o, mats: [solid, clear], brake: own.uBrake, swaps, thin: false }; return g;
+}

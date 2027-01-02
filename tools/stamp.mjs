@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const list = (dir, ext) => readdirSync(root + dir).filter(f => f.endsWith(ext)).sort().map(f => `${dir}/${f}`);
 /* Big icons are fetched by the phone when it installs the app, so they are not needed offline. */
-const files = ['index.html', 'style.css', 'raftaar.webmanifest', ...list('src', '.js'), ...list('vendor', '.js'), ...list('fonts', '.woff2'), 'icons/raftaar-192.png'];
+/* src/real*.js and real/ are the realistic sample: only someone who opens it fetches them. */
+const files = ['index.html', 'style.css', 'raftaar.webmanifest', ...list('src', '.js').filter(f => !f.startsWith('src/real')), ...list('vendor', '.js'), ...list('fonts', '.woff2'), 'icons/raftaar-192.png'];
 
 const hash = createHash('sha256');
 for (const f of files) hash.update(f).update('\0').update(readFileSync(root + f)).update('\0');

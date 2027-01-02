@@ -8,8 +8,10 @@ import { CHASE, RUN } from './sim.js';
 import { WIN, FAST, DARE, STARS, STAR_PAY, dareOf, earned, fromBest, count, total, carTotal, CAR_STARS_ALL, today, daily, dayName, bonus, streakOn, finishDaily, wonPaint, needPaint } from './modes.js';
 import { Endless, LEG, PER_KM, km, tens, packMark, readMark } from './endless.js';
 
-const $ = id => document.getElementById(id), KEY = 'mumbai-raftaar-v1', MODES = ['race', 'endless', 'daily'], CAR_MODES = ['race', 'chase', 'drift', 'laps', 'endless'];
-const fresh = { vehicle: 'bike', cars: ['padmini'], car: 'padmini', cmode: 'race', cstars: {}, cbest: {}, cfar: 0, spot: {}, coins: 0, open: 1, bikes: ['chai'], bike: 'chai', paint: 0, best: {}, stars: {}, daily: null, far: 0, mode: 'race', sound: true, music: true, ghost: true, ghosts: {}, duel: '', mark: '', name: '', steer: 'pad', quality: 'auto', look: 'normal', route: 0, races: 0 };
+/* The realistic look is a sample: add #real (or #real-day) to the address to see it. It keeps its own saved game, so nobody's progress is touched. */
+const REAL = location.hash.match(/^#real(?:-(day|evening))?$/) || (document.documentElement.dataset.real ? ['', ''] : null);
+const $ = id => document.getElementById(id), KEY = REAL ? 'mumbai-raftaar-sample' : 'mumbai-raftaar-v1', MODES = ['race', 'endless', 'daily'], CAR_MODES = REAL ? ['race', 'chase'] : ['race', 'chase', 'drift', 'laps', 'endless'];
+const fresh = { vehicle: 'bike', cars: ['padmini'], car: 'padmini', cmode: 'race', cstars: {}, cbest: {}, cfar: 0, spot: {}, coins: 0, open: 1, bikes: ['chai'], bike: 'chai', paint: 0, best: {}, stars: {}, daily: null, far: 0, mode: 'race', sound: true, music: true, ghost: true, ghosts: {}, duel: '', mark: '', name: '', steer: 'pad', quality: 'auto', look: 'normal', route: 0, races: 0, ...(REAL && { vehicle: 'car', cars: ['padmini', 'bijli'], car: 'bijli' }) };
 let save = { ...fresh }, grown = false; try { const was = JSON.parse(localStorage.getItem(KEY) || '{}'); grown = was.races > 0 && !was.cars; save = { ...fresh, ...was }; } catch { /* private mode: play without saving */ }
 /* A damaged or hand-edited save must never stop the game from opening. */
 const table = k => { if (!save[k] || typeof save[k] !== 'object') save[k] = {}; }; for (const k of ['best', 'stars', 'ghosts', 'cstars', 'cbest', 'spot']) table(k);
@@ -79,7 +81,7 @@ function home() {
 }
 function setMode(m) { if (m === mode()) return; save[onCar() ? 'cmode' : 'mode'] = m; store(); drawHome(); layout(); soon(); }
 function setVehicle(v) { if (v === save.vehicle) return; save.vehicle = v; store(); $('toast').classList.remove('on'); view.setBike(mine4(), PAINTS[save.paint]); drawHome(); layout(); soon(); }
-function turnRoute(d) { const m = mode(), n = listOf(m).length; if (m === 'daily' || m === 'endless') return; if (n === ROUTES.length) shown = (shown + d + n) % n; else { save.spot[m] = (spotOf(m) + d + n) % n; store(); } audio.fx('tap'); drawHome(); layout(); soon(); }
+function turnRoute(d) { const m = mode(), n = listOf(m).length; if (REAL || m === 'daily' || m === 'endless') return; if (n === ROUTES.length) shown = (shown + d + n) % n; else { save.spot[m] = (spotOf(m) + d + n) % n; store(); } audio.fx('tap'); drawHome(); layout(); soon(); }
 
 const STAR = $('stars').previousElementSibling.outerHTML;
 /* What each star on a road takes. under: a line below each. add: the ones just won. */
@@ -93,7 +95,7 @@ function drawHome() {
   $('r-stars').hidden = !one || locked; $('ride').disabled = locked; text('ride', locked ? 'Locked' : car ? 'Drive' : 'Ride');
   let head, facts, best = '', dare = '';
   if (one) {
-    head = [`${m === 'laps' ? 'Circuit' : m === 'drift' ? 'Drift road' : 'Route'} ${at + 1} of ${list.length}<span class="soft">, ${r.area}</span>`, r.local, r.name, r.loop ? `${r.from} ${r.to}` : m === 'chase' ? `Get away from the police, ${(Math.min(RUN.long, routeLength(r)) / 1000).toFixed(1)} km` : `${r.from} to ${r.to}, ${(routeLength(r) / 1000).toFixed(1)} km`]; facts = [m === 'chase' ? `~${RUN.hp} hits and you are caught` : `~${r.mood}`, `₹${num(e.prize)} to ${m === 'chase' ? 'escape' : 'win'}`];
+    head = [`${m === 'laps' ? 'Circuit' : m === 'drift' ? 'Drift road' : 'Route'} ${at + 1} of ${list.length}<span class="soft">, ${r.area}</span>`, r.local, r.name, r.loop ? `${r.from} ${r.to}` : m === 'chase' ? `Get away from the police, ${(Math.min(RUN.long, routeLength(r)) / 1000).toFixed(1)} km` : `${r.from} to ${r.to}, ${(routeLength(r) / 1000).toFixed(1)} km`]; facts = [m === 'chase' ? `~${RUN.hp} hits and you are caught` : `~${{ evening: 'Sunset, lights on', day: 'Bright afternoon' }[view.showing] || r.mood}`, `₹${num(e.prize)} to ${m === 'chase' ? 'escape' : 'win'}`];
     if (locked) best = `Finish in the top 3 on ${ROUTES[shown - 1].name} to open this route`; else starBox('r-stars', e, was ? [m === 'chase' ? 'Escaped' : `Best: ${ord(was.place)}`, `Best: ${mmss(was.time)}`] : []);
     if (m === 'race' && theirs) dare = `Beat ${theirs.name}'s ${mmss(theirs.time)}`;
   } else if (m === 'endless') {
@@ -140,7 +142,7 @@ function dareTap() {
 }
 
 /* ---------- garage ---------- */
-let gi = 0; const shelf = () => (onCar() ? CARS : BIKES);
+let gi = 0; const shelf = () => (REAL ? CARS.filter(c => c.id === 'bijli') : onCar() ? CARS : BIKES);
 function garage() { deep(true); $('toast').classList.remove('on'); gi = shelf().indexOf(mine4()); view.home('garage'); show('garage'); drawBike(); }
 /* pi: the paint to look at. One you have not won yet can be looked at, not used. */
 function drawBike(pi = save.paint) {
@@ -242,7 +244,7 @@ const close = n => `Coins and ${some(n, 'close pass', 'close passes')}`;
 /* had: what you held before this ride, to spot a paint it won. */
 function note(had, first = '') { const got = have(), p = PAINTS.find(q => !wonPaint(q, had) && wonPaint(q, got)), next = shelf().find(b => !owned(b)); text('e-note', [first, p && `New paint in the garage: ${p.name}`].filter(Boolean).join('. ') || (next && save.coins >= next.price ? `You can afford the ${next.name}` : '')); }
 function verdict(say, won) { text('e-duel', say); $('e-duel').classList.toggle('won', !!won); }
-function ended() { $('again').classList.toggle('go', $('e-next').hidden); $('dare').hidden = !mine; $('again').parentNode.classList.toggle('trio', !mine && !$('e-next').hidden); race = null; awake(false); audio.stopEngine(); audio.stopMusic(); view.home('home'); show('end'); }
+function ended() { $('again').classList.toggle('go', $('e-next').hidden); $('dare').hidden = !!REAL || !mine; $('again').parentNode.classList.toggle('trio', !mine && !$('e-next').hidden); race = null; awake(false); audio.stopEngine(); audio.stopMusic(); view.home('home'); show('end'); }
 
 function results() {
   const r = race.results(), route = view.track.route, e = event, i = ROUTES.indexOf(route), best = bestOf(e), was = best[e.key], d = duel, had = have(), own = counts(route, d), run4 = e.style === 'chase', lost = !!race.over, gk = (e.car ? 'car:' : '') + route.id; copOff(); r.prize = lost ? 0 : Math.round(r.prize * e.prize / route.prize / 10) * 10; r.total = r.prize + race.coins; if (lost) r.time = race.time; if (!own) { r.total -= r.prize; r.prize = 0; }
@@ -259,7 +261,7 @@ function results() {
   text('dare', d && !d.day ? 'Send your time back' : 'Challenge a friend'); text('again', 'Race again'); text('e-place', run4 ? (!lost ? 'Escaped' : race.over === 'police' ? 'Caught' : 'Wrecked') : ord(r.place)); $('e-place').classList.toggle('long', run4); text('e-route', `${route.name}, ${mmss(r.time)}${record && was ? ', new best time' : ''}`);
   const D = dareOf(e), n = D.now(race); $('e-stars').hidden = !own; if (own) starBox('e-stars', e, [lost ? 'Not this time' : run4 ? 'You did it' : `You: ${ord(r.place)}`, lost ? 'Not this time' : `You: ${mmss(r.time)}`, D.did(n)], add);
   $('e-rows').className = own ? 'lean' : ''; $('e-rows').innerHTML = run4 ? rows([['Road blocks passed', race.dodged, false, '·'], ['Police cars lost', race.tally.shaken, false, '·'], ['Lives left', race.hp, false, '·']]) : rows(r.rows.map((x, k) => [x.name, k ? `+${(x.time - r.rows[0].time).toFixed(1)} s` : mmss(x.time), x.you])); $('e-pay').innerHTML = pays([...(own ? [['Prize', r.prize]] : []), [close(r.nears), r.coins], ...(r.cops ? [[r.cops > 0 ? 'Shook off the police' : 'Police challan', r.cops]] : []), ...extra], r.total);
-  note(had, opened ? `${ROUTES[i + 1].name} is open` : own && i >= 0 && !run4 && r.place > 3 && i + 1 === save.open && i + 1 < ROUTES.length ? 'Finish in the top 3 to open the next route' : ''); if (!d?.day && i >= 0) shown = i; const more = listOf(styleOf(e.style) || 'race'), j = more.indexOf(route); $('e-next').hidden = !!d?.day || lost || !(j + 1 < openOf(e.style || 'race') && j + 1 < more.length); ended();
+  note(had, REAL ? '' : opened ? `${ROUTES[i + 1].name} is open` : own && i >= 0 && !run4 && r.place > 3 && i + 1 === save.open && i + 1 < ROUTES.length ? 'Finish in the top 3 to open the next route' : ''); if (!d?.day && i >= 0) shown = i; const more = listOf(styleOf(e.style) || 'race'), j = more.indexOf(route); $('e-next').hidden = !!REAL || !!d?.day || lost || !(j + 1 < openOf(e.style || 'race') && j + 1 < more.length); ended();
 }
 /* A new road, or the end of the ride. */
 function nextStretch() { trip.bank(race); setFar(trip.bike.car, tens(trip.at) * 10); store(); stretchOut(); }
@@ -284,9 +286,18 @@ async function setOption(k, v) {
   else save[k] = v === 'true' ? true : v === 'false' ? false : v; if (k === 'quality') { delete save.tier; view.setQuality(v); } if (k === 'look') view.setLook(v); audio.setLevels(save.sound, save.music); store(); drawSettings();
 }
 
+/* Sample only: old look, evening or daylight, side by side on the home screen. */
+function compare() {
+  const bar = document.createElement('div'), names = { old: 'Old look', evening: 'Evening', day: 'Daylight' }, mark = () => { for (const b of bar.children) b.setAttribute('aria-pressed', String(b.dataset.show === view.showing)); }; bar.id = 'sample'; bar.className = 'seg'; document.body.classList.add('sampled'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Compare the looks');
+  for (const [k, v] of Object.entries(names)) { const b = document.createElement('button'); b.dataset.show = k; b.textContent = v; bar.append(b); } $('home').append(bar); mark(); let busy = false;
+  bar.addEventListener('click', async e => { const k = e.target.dataset.show; if (!k || busy || k === view.showing) return; busy = true; audio.unlock(); audio.fx('tap'); try { await view.show(k); if (k !== 'old') { save.sample = k; store(); } if (screen === 'home') { view.home('home'); drawHome(); layout(); } } catch (err) { console.error(err); toast('That look could not load'); } busy = false; mark(); });
+}
 async function boot() {
   try { await Promise.race([Promise.all(['700 40px Teko', '500 40px Teko', '700 40px Mukta', '400 16px Mukta'].flatMap(f => [document.fonts.load(f, 'Mumbai ₹'), document.fonts.load(f, 'मुंबई')])), new Promise(r => setTimeout(r, 2500))]); } catch { /* fall back to system fonts */ }
-  try { view = new View($('gl')); } catch (e) { console.error(e); $('loadname').textContent = 'This phone or browser could not start 3D graphics. Try Chrome or Safari, up to date.'; $('load').classList.add('fail'); return; }
+  try {
+    let real = null; if (REAL) try { real = await import('./real.js'); const say = $('loadname').textContent; await real.load(REAL[1] || save.sample, p => text('loadname', `Loading the new look ${Math.round(p * 100)}%`)); text('loadname', say); } catch (e) { console.error(e); real = null; }
+    view = real ? new real.RealView($('gl')) : new View($('gl')); if (real) compare(); else if (REAL) setTimeout(() => toast('The new look could not load, so this is the old one', 6000), 1500);
+  } catch (e) { console.error(e); $('loadname').textContent = 'This phone or browser could not start 3D graphics. Try Chrome or Safari, up to date.'; $('load').classList.add('fail'); return; }
   view.onTier = n => { save.tier = n; store(); }; view.setQuality(save.quality, save.tier < 2 ? save.tier : undefined); view.setLook(save.look); audio.setLevels(save.sound, save.music); shown = Math.min(save.route, save.open - 1);
   initInput({ pad: $('pad'), boost: $('boost'), brake: $('brake'), playing: () => screen === 'race' });
   const tap = (id, f) => $(id).addEventListener('click', () => { audio.unlock(); audio.fx('tap'); f(); }), closed = id => $(id).hidden;

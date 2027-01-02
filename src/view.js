@@ -71,7 +71,7 @@ export class View {
   loadRoute(route) {
     if (this.world?.route === route) return;
     this.clearRace(); this.world?.dispose();
-    this.track = new Track(route); this.world = new World(this.track); this.scene.add(this.world.group);
+    this.track = new Track(route); this.world = this.makeWorld(this.track); this.scene.add(this.world.group);
     const e = ENV[route.id]; this.scene.fog = new THREE.Fog(e.fog[0], e.fog[1], e.fog[2]); this.env = e;
     this.dress(); if (this.world.haloMat) { this.world.haloMat.uniforms.scale = this.lightMat.uniforms.scale; this.world.haloMat.uniforms.linear = this.lightMat.uniforms.linear; }
     this.lightMat.uniforms.power.value = 0.25 + e.night * 0.75; this.rain.visible = !!e.rain; this.beam.visible = e.night > 0.3;
@@ -80,6 +80,7 @@ export class View {
     if (route.oncoming) { const kinds = Object.keys(route.mix); for (let i = 0; i < 13; i++) this.oncoming.push({ o: this.take(kinds[(r() * kinds.length) | 0], (r() * VARIANTS) | 0), s: i * 62, x: this.world.HW * 2 + 1.8 + (((r() * route.lanes) | 0) - (route.lanes - 1) / 2) * LANE, v: 11 + r() * 6 }); }
     if (this.bikeSpec) this.setBike(...this.bikeSpec); bindAtlas(); this.warm();
   }
+  makeWorld(track) { return new World(track); }
   /* Send every block and vehicle to the GPU now, so nothing stutters mid-race. */
   warm() {
     const parked = Object.values(this.templates).filter(o => !o.parent), all = []; for (const o of parked) this.scene.add(o); this.veil(parked[0], 2);
