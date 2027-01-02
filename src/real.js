@@ -3,7 +3,8 @@
 import * as THREE from '../vendor/three.js';
 import { View } from './view.js';
 import { G, Sky, Film } from './realgl.js';
-import { RealWorld, readCity, prints, realItems } from './realcity.js';
+import { RealWorld, prints, realItems } from './realcity.js';
+import { readCity } from './realkit.js';
 import { Bits } from './realfx.js';
 import { ROUTES } from './data.js';
 import { readModel, readFleet, Fleet, makeRealCar, makeRealBike, thin, carLight } from './realcar.js';
