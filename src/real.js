@@ -1,11 +1,12 @@
-/* The realistic look, as a sample: the Bijli V12 on Marine Drive.
+/* The realistic look: every bike and car, and the roads remade so far.
    main.js loads this only when the address ends in #real. Race rules, steering and timing are the normal game's. */
 import * as THREE from '../vendor/three.js';
 import { View } from './view.js';
 import { G, Sky, Film } from './realgl.js';
 import { RealWorld, readCity, prints, realItems } from './realcity.js';
 import { Bits } from './realfx.js';
-import { readModel, readFleet, Fleet, makeRealCar, thin, carLight } from './realcar.js';
+import { ROUTES } from './data.js';
+import { readModel, readFleet, Fleet, makeRealCar, makeRealBike, thin, carLight } from './realcar.js';
 
 const HOME = new URL('../real/', import.meta.url), at = f => new URL(f, HOME).href;
 const store = {};
@@ -20,18 +21,28 @@ export const SKIES = {
 
 async function skyOf(name) { const S = SKIES[name] ? name : 'evening', [info, base, k] = await Promise.all([json(`${S}.json`), pic(`${S}.webp`), pic(`${S}-k.png`)]); Object.assign(store, { info, base, k, set: SKIES[S], name: S }); }
 
+/* Traffic comes one file per kind of vehicle, fetched when a road first needs it. Town buses share a body; the police drive the SUV. */
+const got = {}, traffic = {};
+export const cars = kinds => Promise.all([...new Set(['suv', ...kinds.map(k => ({ nmmt: 'bus', tmt: 'bus', police: 'suv' })[k] || k)])].map(k => got[k] ||= bytes(`t-${k}.bin`).then(b => Object.assign(traffic, readFleet(b))).catch(e => { got[k] = null; throw e; }))).then(() => traffic);
+
 /* Everything the new look needs, about 9 MB. tell(part) hears how far it is, 0 to 1. */
 export async function load(sky = 'evening', tell = () => {}) {
-  const sharp = 8, jobs = { sky: skyOf(sky), bijli: bytes('bijli.bin').then(readModel), light: bytes('bijli-lite.bin').then(readModel), city: bytes('city.bin').then(readCity), fleet: bytes('traffic.bin').then(readFleet), street: bytes('street.bin').then(readCity), leaf: pic('leaf.webp', { sharp: 4, colour: true, clamp: true }), font: Promise.all(['700 40px Teko', '700 40px Mukta'].map(f => document.fonts.load(f, 'Aअ₹'))).catch(() => 0), winC: pic('win-c.webp', { sharp: 4, colour: true, clamp: true }), winL: pic('win-l.webp', { sharp: 4, clamp: true }), spots: json('windows.json'), asphalt: pic('asphalt.jpg', { sharp }), wear: pic('wear.jpg', { sharp }) };
+  const sharp = 8, jobs = { sky: skyOf(sky), city: bytes('city.bin').then(readCity), fleet: cars(Object.keys(ROUTES.find(r => r.id === 'marine').mix)), street: bytes('street.bin').then(readCity), leaf: pic('leaf.webp', { sharp: 4, colour: true, clamp: true }), font: Promise.all(['700 40px Teko', '700 40px Mukta'].map(f => document.fonts.load(f, 'Aअ₹'))).catch(() => 0), winC: pic('win-c.webp', { sharp: 4, colour: true, clamp: true }), winL: pic('win-l.webp', { sharp: 4, clamp: true }), spots: json('windows.json'), asphalt: pic('asphalt.jpg', { sharp }), wear: pic('wear.jpg', { sharp }) };
   for (const n of ['slabs', 'plaster', 'sand', 'bed']) { jobs[`${n}C`] = pic(`${n}-c.jpg`, { sharp, colour: true }); jobs[`${n}N`] = pic(`${n}-n.jpg`, { sharp }); }
+  for (const n of [...Object.values(CARS).map(c => c[0]), ...Object.values(BIKES)]) jobs[`${n}-lite`] = model(`${n}-lite`);
   let done = 0; const k = Object.keys(jobs), v = await Promise.all(Object.values(jobs).map(j => j.then(r => { tell(++done / k.length); return r; }))); k.forEach((n, i) => { if (n !== 'sky') store[n] = v[i]; }); store.towers = [0, 1, 2].map(i => new THREE.Vector4(...store.spots[`tower${i}`].slice(0, 4))); return store;
 }
 
 /* The dark under a car, where the sky cannot reach. In a race it fades right in front of the camera, where cars turn see-through. */
-const UNDER_V = 'varying vec2 p, h; varying float l; void main(){ vec3 s = vec3(length(instanceMatrix[0].xyz), 1., length(instanceMatrix[2].xyz)); p = position.xz * s.xz; h = s.xz * vec2(.333, .375); vec4 w = viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.); l = -w.z; gl_Position = projectionMatrix * w; }';
-const UNDER = 'uniform float race; varying vec2 p, h; varying float l; void main(){ vec2 q = abs(p) - h + .3; float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - .3; gl_FragColor = vec4(0., 0., 0., (.95 - .45 * smoothstep(-.42, .10, d) - .42 * smoothstep(.0, .55, d)) * (1. - smoothstep(.3, .6, d)) * exp(-l * .006) * mix(1., smoothstep(3.2, 6.6, l), race)); }';
-/* Everyday shapes standing in for the other racing cars until each has its own new body. */
-const STAND = { police: ['police', { L: 4.6, W: 1.85, H: 1.8, tail: 1.05 }], hatch: ['hatch', { L: 3.7, W: 1.65, H: 1.5, tail: 0.8 }], tuner: ['sedan', { L: 4.5, W: 1.75, H: 1.46, tail: 0.85 }], classic: ['taxi', { L: 4, W: 1.6, H: 1.52, tail: 0.8 }, 'sign0 board'], jeep: ['suv', { L: 4.6, W: 1.85, H: 1.8, tail: 1.05 }] };
+const UNDER_V = 'varying vec2 p, h; varying float l, e; void main(){ vec3 s = vec3(length(instanceMatrix[0].xyz), 1., length(instanceMatrix[2].xyz)); p = position.xz * s.xz; h = s.xz * vec2(.333, .375); e = min(1., min(s.x * .363, s.z * .272)); vec4 w = viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.); l = -w.z; gl_Position = projectionMatrix * w; }';
+const UNDER = 'uniform float race; varying vec2 p, h; varying float l, e; void main(){ vec2 q = abs(p) - h + .3; float d = (length(max(q, 0.)) + min(max(q.x, q.y), 0.) - .3) / e; gl_FragColor = vec4(0., 0., 0., (.95 - .45 * smoothstep(-.42, .10, d) - .42 * smoothstep(.0, .55, d)) * (1. - smoothstep(.3, .6, d)) * exp(-l * .006) * mix(1., smoothstep(3.2, 6.6, l), race)); }';
+/* Every car and bike has its own model: a full one for the player, a simple one for rivals and lighter settings. Sizes are the normal game's. */
+const CARS = { super: ['bijli', {}], classic: ['rani', { L: 4, W: 1.6, H: 1.5, tail: 0.68 }], hatch: ['chhotu', { L: 3.5, W: 1.5, H: 1.46, tail: 0.7 }], jeep: ['sherpa', { L: 3.6, W: 1.75, H: 1.8, tail: 0.72 }], tuner: ['tashan', { L: 4.3, W: 1.75, H: 1.28, tail: 0.76 }], police: ['police', { L: 4.6, W: 1.85, H: 1.8, tail: 1.02 }] };
+const BIKES = { commuter: 'chai', street: 'tapori', classic: 'sahyadri', sport: 'toofan', police: 'copbike' };
+const fileOf = spec => spec.look ? CARS[spec.look]?.[0] : BIKES[/POLICE/.test(spec.plateText) ? 'police' : spec.kind];
+const mixed = (a, k) => `#${new THREE.Color(a).lerp(new THREE.Color('#fff'), k).getHexString()}`;
+/* One model file, fetched once. models[name] is set as soon as it is here. */
+const models = {}, coming = {}, model = name => coming[name] ||= bytes(`${name}.bin`).then(b => models[name] = readModel(b)).catch(e => { coming[name] = null; throw e; });
 
 export class RealView extends View {
   constructor(canvas) {
@@ -42,10 +53,12 @@ export class RealView extends View {
   }
   get real() { return this.world instanceof RealWorld; }
   makeWorld(track) { const on = !this.plain && track.route.id === 'marine'; this.sky.dome.removeFromParent(); if (on) store.prints ||= prints(track.route); return on ? new RealWorld(track, store, this.sky) : super.makeWorld(track); }
+  /* The player's car starts as its simple model if the full one is still on its way. */
   makeRider(spec) {
-    const q = STAND[spec.look]; if (!this.real || (spec.look !== 'super' && !q)) return super.makeRider(spec);
-    const b = q ? makeRealCar(store.fleet[q[0]], { ...spec, self: !spec.lite, size: q[1], leave: q[2], roof: spec.accent, less: store.fleet[`${q[0]}_far`] }) : makeRealCar(spec.lite ? store.light : store.bijli, { ...spec, self: !spec.lite, less: spec.lite ? null : store.light }); b.rotation.order = 'YXZ'; this.scene.add(b); return b;
+    const name = this.real && fileOf(spec); if (!name) return super.makeRider(spec); const lite = models[`${name}-lite`], full = !spec.lite && models[name], o = { ...spec, self: !spec.lite, less: full ? lite : null }, pale = spec.accent || mixed(spec.paint, 0.6);
+    const b = spec.look ? makeRealCar(full || lite, { ...o, size: CARS[spec.look][1], roof: pale }) : makeRealBike(full || lite, { ...o, accent: pale }); b.rotation.order = 'YXZ'; this.scene.add(b); return b;
   }
+  setBike(bike, colour) { super.setBike(bike, colour); const name = this.real && fileOf(bike); if (name && !models[name]) model(name).then(() => { if (this.bikeSpec[0] === bike && this.real) this.setBike(...this.bikeSpec); }, () => {}); }
   template(kind, v) { if (!this.real || !this.fleet.has(kind)) return super.template(kind, v); const k = `${kind}${v}${this.track.route.plate}`; return this.templates[k]?.userData.real ? this.templates[k] : this.templates[k] = this.fleet.proxy(kind, v); }
   veil(o, n) { if (!o.userData.real) { super.veil(o, n); return; } const u = o.userData; if ((u.veil || 0) === n) return; u.veil = n; if (!n) u.fade = 0; for (const m of u.mats || []) m.uniforms.uFade.value = [0, 0.3, 0.55, 0.78][n]; }
   dress() { super.dress(); if (!this.real) return; this.world.rank = this.tier; const on = this.tier > 1, s = this.world.sun; s.shadow.mapSize.set(2048, 1024); G.uShadePx.value.set(1 / 2048, 1 / 1024, store.set.soft, on ? 1 : 0); this.scene.fog.near = 200; this.scene.fog.far = 2600; }
@@ -71,7 +84,7 @@ export class RealView extends View {
   weather(dt) {
     super.weather(dt); this.sparks.visible = !this.real; if (!this.real) { this.fx.mesh.visible = false; return; }
     /* in a crash the whole car leaves the ground, not just its body */
-    const u = this.me?.userData; if (u?.real && this.race?.player.crash > 0) { this.me.position.y += u.shell.position.y * 0.55; this.me.rotation.z += u.shell.rotation.z * 0.7; u.shell.position.y *= 0.1; u.shell.rotation.z *= 0.3; }
+    const u = this.me?.userData; if (u?.real && u.shell && this.race?.player.crash > 0) { this.me.position.y += u.shell.position.y * 0.55; this.me.rotation.z += u.shell.rotation.z * 0.7; u.shell.position.y *= 0.1; u.shell.rotation.z *= 0.3; }
     this.streaks.visible = false; const p = this.race?.player, v = this.move ||= new THREE.Vector3(); if (p) v.copy(this.fwd(p)).multiplyScalar(p.v); else v.set(0, 0, 0); this.fx.step(this.bits, dt, this.track.pos(p?.s || 0, 0, 0, this.q).y, v);
   }
   spray(p, n, colour, ...a) { const at = this.bit; super.spray(p, n, colour, ...a); if (this.real) for (let i = 0; i < n; i++) this.fx.born(this.bits[(at + i) % this.bits.length], colour); }

@@ -1,4 +1,4 @@
-# Building the realistic sample
+# Building the realistic look
 
 These scripts make every file in `real/`. The game itself needs none of this: it only reads the finished files. Run a script again only to change a shape or a picture.
 
@@ -26,7 +26,12 @@ tar -xzf aframe-enviropacks-0.10.0.tgz -C pictures/enviropacks
 | To change | Edit | Then run |
 | --- | --- | --- |
 | The Bijli V12 | `bijli.py` (shape), `make_bijli.py` (panel gaps, lamps, cabin) | `sh bijli.sh`, about 2 minutes |
-| Hatchback, sedan, taxi, SUV, buses, police kit | `ordinary.py` | `sh traffic.sh`, about 2 minutes |
+| The other cars you can drive, and the police jeep | `heroes.py` | `bash heroes.sh [out] [names]`, about 2 minutes |
+| The bikes, their riders and the police bike | `bikes.py` | `bash bikes.sh [out] [names]`, half a minute |
+| Hatchback, sedan, taxi, SUV, town buses, police kit | `ordinary.py` | `bash traffic.sh`, half a minute |
+| Auto, tempo, lorry, tanker, container lorry, State Transport bus | `goods.py` | `bash traffic.sh` |
+
+The scripts need `WORK` set to a scratch folder. Every car and bike has a full model (`<name>.bin`, for the player) and a simple one (`<name>-lite.bin`, for rivals and older phones); the police come in the simple one only, so drop the full `police.bin` and `copbike.bin` after a build. Traffic is one file per kind (`t-<kind>.bin`), each with a near and a far version.
 
 `clay.py` turns a formula into a smooth body, `carkit.py` has the building tools, `wheels.py` the wheels, `export.py` packs a car into one small file with its soft shade baked in, and `look.py` renders a quick picture of it.
 
@@ -43,4 +48,4 @@ Run from inside `scene/`; each one takes the output folder, normally `../../../r
 | `leaf.py <out>/leaf.webp` | palm fronds, bushes and leaves |
 | `street.py <out>/street.bin` | palms, trees, people, tetrapods, boats, stalls |
 
-After any change to the game's own files run `npm run stamp`. The files in `real/` are not stamped: nobody downloads them unless they open the sample.
+After any change to the game's own files run `npm run stamp`. The files in `real/` are not stamped: nobody downloads them unless they open the new look.

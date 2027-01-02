@@ -11,7 +11,7 @@ class Kit:
 
     def add(self, name, v, t, n=None, uv=None, both=False):
         v, t = np.asarray(v, float), np.asarray(t, int)
-        if n is None: n = normals(v, t)
+        n = normals(v, t) if n is None else np.asarray(n, float)
         uv = np.zeros((len(v), 2)) if uv is None else np.asarray(uv, float)
         self.m.setdefault(name, []).append((v, t, n, uv))
         if both: self.m[name].append((v * [-1, 1, 1], t[:, ::-1], n * [-1, 1, 1], uv))
@@ -134,7 +134,7 @@ def slim(v, t, attr, target, err=.01, weights=None, lock=None):
     import tempfile
     d = tempfile.mkdtemp(dir=WORK); a = attr.shape[1]; w = [1.0] * a if weights is None else list(weights)
     v.astype('<f4').tofile(d + '/v'); t.astype('<u4').tofile(d + '/t'); attr.astype('<f4').tofile(d + '/a'); (np.zeros(len(v), np.uint8) if lock is None else lock.astype(np.uint8)).tofile(d + '/l')
-    r = subprocess.run(['node', HERE + '/slim.mjs', d, str(a), json.dumps(w), str(int(target) * 3), str(err)], capture_output=True, text=True)
+    r = subprocess.run(['node', HERE + '/slim.mjs', d, str(a), json.dumps(w), str(min(int(target), len(t)) * 3), str(err)], capture_output=True, text=True)
     if r.returncode: raise RuntimeError(r.stderr[-1500:])
     o = np.fromfile(d + '/o', '<u4').reshape(-1, 3).astype(int)
     for q in 'vtalo': os.remove(d + '/' + q)

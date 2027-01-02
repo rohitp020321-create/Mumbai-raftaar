@@ -149,8 +149,8 @@ def normals(v, t):
 
 def poly_dist(px, py, pts):
     """Signed distance to a closed outline: positive inside."""
-    import numba as nb
-    return _pd(np.asarray(px, np.float64).ravel(), np.asarray(py, np.float64).ravel(), np.asarray(pts, np.float64)).reshape(np.shape(px))
+    px, py = np.broadcast_arrays(np.asarray(px, np.float64), np.asarray(py, np.float64))
+    return _pd(px.ravel(), py.ravel(), np.asarray(pts, np.float64)).reshape(px.shape)
 
 
 def _mk():

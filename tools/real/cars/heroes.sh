@@ -1,0 +1,6 @@
+# the other cars you can drive, and the police jeep: full and simple versions, then one file each. heroes.sh [out folder] [names]
+cd "$(dirname "$0")"; export NUMBA_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1; O="${1:-../../../real}"; N="${2:-rani chhotu sherpa tashan police}"
+FULL='{"paint":15000,"chrome":11000,"tyre":2600,"rimdark":2600,"trim":5200,"gloss":3600,"glass":2400,"disc":500,"caliper":420,"seat":1100,"paint2":2600}'
+LITE='{"paint":2700,"paint2":420,"gloss":420,"glass":420,"trim":520,"chrome":760,"panel":160,"carbon":420,"steel":300,"gap":260,"tail":110,"lens":120,"white":60,"amber":80,"drl":90,"seat":160,"leather":180,"tarp":200,"rubber":20,"shirt":110,"khaki":180,"helmet":80,"navy":140,"skin":60,"glove":20,"ivory":60,"case":60,"canvas":60,"jerry":60,"rope":60,"plate":8,"mirror":20,"caliper":80,"white0":24,"white1":80,"dark":40,"glow":60,"tyre":300,"rim":130,"rimdark":300,"gold":220,"disc":60,"lemon":30,"chilli":40,"marigold":30}'
+one() { python -W ignore heroes.py $1 .007 15000 $1 && python -W ignore export.py $1 "$O/$1.bin" "$FULL"; }; two() { python -W ignore heroes.py $1 .013 4600 ${1}1 && python -W ignore export.py ${1}1 "$O/$1-lite.bin" "$LITE"; }
+for n in $N; do echo "one $n"; echo "two $n"; done > "$WORK/jobs.txt"; export -f one two; export O FULL LITE; xargs -P 4 -I{} bash -c '{}' < "$WORK/jobs.txt"

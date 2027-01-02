@@ -6,7 +6,7 @@ import trimesh
 from trimesh.ray.ray_pyembree import RayMeshIntersector
 
 T0 = time.time()
-SPIN = ('tyre', 'rim', 'rimdark', 'disc', 'caliper'); CLEAR = ('lens', 'gap', 'glass')
+OWN = ('bijli', 'rani', 'chhotu', 'sherpa', 'tashan', 'police'); SPIN = ('tyre', 'rim', 'rimdark', 'disc', 'caliper'); CLEAR = ('lens', 'gap', 'glass')
 
 
 def weld(v, t, n, u):
@@ -36,19 +36,35 @@ def pack(name, budget):
     pos, nor, uvs, idx, head, nv, ni = [], [], [], [], {'groups': {}, 'wheels': []}, 0, 0
     for nm, (spin, still, w, z, *x) in W.items():
         head['wheels'].append(dict(name=nm, w=w, z=z, **({'x': round(x[0], 4)} if x else {}))); k = Kit(); k.m = spin; groups[nm] = {m: list(k.one(m)) for m in spin}; k = Kit(); k.m = still; groups[nm + '-still'] = {m: list(k.one(m)) for m in still}
-    lo, hi = (np.array([-1.2, -.5, -2.6]), np.array([1.2, 1.6, 2.6])) if name.startswith('bijli') else (np.array([-1.6, -.6, -5.8]), np.array([1.6, 4.8, 5.8])); head['lo'], head['hi'] = lo.tolist(), hi.tolist()
+    lo, hi = (np.array([-1.2, -.5, -2.6]), np.array([1.2, 1.6 if name.startswith('bijli') else 2.7, 2.6])) if name.rstrip('1') in OWN else (np.array([-1.6, -.6, -5.8]), np.array([1.6, 4.8, 5.8])); head['lo'], head['hi'] = lo.tolist(), hi.tolist()
     for g, ps in groups.items():
         if not ps: continue
         head['groups'][g] = []; alone = None
         if g != 'body': alone = trimesh.util.concatenate([trimesh.Trimesh(q[0], q[1], process=False) for q in ps.values()])
         for m, q in sorted(ps.items()):
-            v, t, n, u = weld(*less(*weld(*q), budget.get(m, budget.get('*')))); s = shade(v, n, cast if g == 'body' else alone, g == 'body', 1.0 if g == 'body' else .25, .022 if 'bus' in name and g == 'body' else .003)
+            m = m.removesuffix('.b'); v, t, n, u = weld(*less(*weld(*q), budget.get(m, budget.get('*')))); s = shade(v, n, cast if g == 'body' else alone, g == 'body', 1.0 if g == 'body' else .25, .022 if 'bus' in name and g == 'body' else .003)
             if m in CLEAR: s = np.full(len(v), 1.)
             p = np.clip((v - lo) / (hi - lo), 0, 1); pos.append(np.concatenate([p, s[:, None]], 1)); nor.append(n); uvs.append(u); idx.append(t); head['groups'][g].append([m, nv, len(v), ni, len(t) * 3]); nv += len(v); ni += len(t) * 3
+    return finish_(name, head, pos, nor, uvs, idx, nv, ni)
+
+
+def finish_(name, head, pos, nor, uvs, idx, nv, ni):
     P = (np.concatenate(pos) * 65535 + .5).astype('<u2'); N_ = np.concatenate(nor); N_ /= np.maximum(np.linalg.norm(N_, axis=1, keepdims=True), 1e-9); N_ = np.concatenate([np.round(N_ * 32767), np.zeros((len(N_), 1))], 1).astype('<i2'); U = (np.clip(np.concatenate(uvs), 0, 1) * 65535 + .5).astype('<u2')
     big = max(q[2] for ps in head['groups'].values() for q in ps) > 65535; X = np.concatenate([q.ravel() for q in idx]).astype('<u4' if big else '<u2'); head.update(vertices=nv, indices=ni, wide=bool(big))
 
     j = json.dumps(head, separators=(',', ':')).encode(); j += b' ' * (-len(j) % 4); print(name, nv, 'vertices', ni // 3, 'triangles', {g: {q[0]: q[4] // 3 for q in ps} for g, ps in head['groups'].items()} if '-v' in sys.argv else '', flush=True); return struct.pack('<I', len(j)) + j + P.tobytes() + N_.tobytes() + U.tobytes() + X.tobytes()
+
+
+def bike(name, budget):
+    """A bike comes in groups that move on their own: body, steer, front, rear, rider, head, each around its own middle."""
+    d = pickle.load(open(WORK + f'/{name}.parts', 'rb')); G = d['groups']; lo, hi = np.array([-.75, -.45, -1.3]), np.array([.75, 1.95, 1.3]); head = dict(groups={}, wheels=[], lo=lo.tolist(), hi=hi.tolist(), bike=dict(at={g: [round(float(q), 4) for q in at] for g, (_, at) in G.items()}, axis=[round(float(q), 5) for q in d['axis']], tail=d['tail'])); cast = trimesh.util.concatenate([trimesh.Trimesh(q[0] + at, q[1], process=False) for g, (ps, at) in G.items() for m, q in ps.items() if m not in CLEAR]); pos, nor, uvs, idx, nv, ni = [], [], [], [], 0, 0
+    for g, (ps, at) in G.items():
+        head['groups'][g] = []; spin = g in ('front', 'rear'); alone = trimesh.util.concatenate([trimesh.Trimesh(q[0], q[1], process=False) for q in ps.values()]) if spin else None
+        for m, q in sorted(ps.items()):
+            v, t, n, u = weld(*less(*weld(*q), budget.get(f'{g}.{m}', budget.get(m, budget.get('*'))), .03 if budget.get('*', 9e9) > 2000 else .12)); s = shade(v, n, alone, False, .25) if spin else shade(v + np.array(at), n, cast, True, .8)
+            if m in CLEAR: s = np.full(len(v), 1.)
+            pos.append(np.concatenate([np.clip((v - lo) / (hi - lo), 0, 1), s[:, None]], 1)); nor.append(n); uvs.append(u); idx.append(t); head['groups'][g].append([m, nv, len(v), ni, len(t) * 3]); nv += len(v); ni += len(t) * 3
+    return finish_(name, head, pos, nor, uvs, idx, nv, ni)
 
 
 def job(a): return pack(*a)
@@ -57,7 +73,8 @@ def job(a): return pack(*a)
 if __name__ == '__main__':
     import os
     names, out = sys.argv[1].split(','), sys.argv[2]; budget = json.loads(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3][0] == '{' else {}
-    if len(names) == 1: b = pack(names[0], budget)
+    if os.path.exists(WORK + f'/{names[0]}.parts'): b = bike(names[0], budget)
+    elif len(names) == 1: b = pack(names[0], budget)
     else: # a small index first, then each vehicle's own file
         from multiprocessing import Pool
         with Pool(4) as p: parts = p.map(job, [(n, budget) for n in names], chunksize=1)
