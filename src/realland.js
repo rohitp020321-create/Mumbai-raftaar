@@ -31,7 +31,7 @@ export function clouds() {
 
 /* Shared by all of them: the player's headlamps, and where the tunnels run (metres along: in, out, in, out). */
 export const ROADSIDE = { uBeamP: { value: new THREE.Vector4(0, 0, 0, 0) }, uBeamD: { value: new THREE.Vector4(0, 0, -1, 0) }, uBore: { value: new THREE.Vector4(1e7, -1e7, 1e7, -1e7) } };
-const HELP = `uniform vec4 uBeamP, uBeamD, uBore;
+export const HELP = `uniform vec4 uBeamP, uBeamD, uBore;
 vec3 beam(vec3 p, vec3 n){ if (uBeamP.w <= 0.) return vec3(0.); vec3 d = p - uBeamP.xyz; float z = dot(d, uBeamD.xyz); if (z < .5) return vec3(0.); float x = dot(d.xz, vec2(-uBeamD.z, uBeamD.x)), a = x / (z + 1.5), up = d.y / z;
   float w = exp(-a * a * 6.5) * smoothstep(.5, 5., z) * exp(-z / 30.) * mix(1., .06, smoothstep(-.014, .03, up)), f = mix(max(dot(n, -d / length(d)), 0.) * 1.5, 1., clamp(n.y, 0., 1.)); return vec3(1., .92, .78) * uBeamP.w * w * f; }
 /* How much daylight reaches a point s metres along: 1 outside, fading quickly past each tunnel mouth. */
@@ -96,13 +96,17 @@ void main(){
   #endif
   c += alb * (pools * o + beam(vP, n) + INDOOR * (1. - o) * (.62 + .22 * cos((r.y - uBore.x - 4.) * .698))); gl_FragColor = vec4(mix(c, haze(c, vP), o), 1.); }`;
 
-/* A mud road: ruts where wheels run, a grassy spine, puddles in the low parts. uTwo: the mud and the grass photo. */
-export const MUD = `${HELP} ${STACK} uniform vec4 uRoad; uniform vec2 uTwo;
-void main(){ vec3 v = cameraPosition - vP; float far = length(v); v /= far; vec3 n = normalize(vN); vec2 r = vUv; vec4 z = texture2D(tV, vP.xz / 31.), y = texture2D(tV, vP.xz / 7.3 + .2), s = texture2D(tV, vec2(r.x / 5.2, r.y / 47.)); float lane = (fract(r.x / 3.4 + .5) - .5) * 3.4, j = (abs(lane) - .78 + (z.g - .5) * .5) / .30, rut = exp(-j * j), i = (abs(r.x) - 1.7 + (z.r - .5)) / .45, spine = exp(-i * i);
-  int ia = int(uTwo.x + .5), ib = int(uTwo.y + .5); vec4 A = uLay[ia], B = uLay[ib], ca = texture(tG, vec3(r * A.x, ia)), cb = texture(tG, vec3(r * B.x, ib)); vec3 na = texture(tN, vec3(r * A.x, ia)).rgb, nb = texture(tN, vec3(r * B.x, ib)).rgb;
-  float edge = smoothstep(1.1, .0, uRoad.x - abs(r.x)), g = smoothstep(.45, .62, edge * .9 + spine * .30 * smoothstep(.35, .6, z.b) + (y.b - .5) * .8 + (cb.a - ca.a) * .25 - rut * .4); vec3 alb = mix(ca.rgb * vec3(1.35, 1.22, 1.05) * (.72 + .5 * s.r) * mix(1., .58, rut), cb.rgb * 1.1, g); float wet = smoothstep(.55, .68, rut * .42 + z.b * .45 + y.r * .20 - g * .5);
-  alb *= mix(1., .42, wet); float rough = mix(.92 - rut * .25, .07, wet), sun = sunAt(vS); n = bump(n, vP, r, (mix(na, nb, g).rg - .5) * 2.4 * (1. - wet) / (1. + far * .02) + vec2((rut - .5) * -sign(lane) * sign(abs(lane) - .78) * .25 * (1. - wet), 0.));
-  vec3 c = shine(alb, n, v, rough, 0., vT.a, sun) + alb * beam(vP, n); gl_FragColor = vec4(haze(c, vP), 1.); }`;
+/* A forest track of wet clay: streaks and wandering ruts where wheels ran, broken puddles in the low parts, stones showing through, grass creeping in from the edges. uTwo: the mud, grass and stones photos. */
+export const MUD = `${HELP} ${STACK} uniform vec4 uRoad; uniform vec3 uTwo, uEye; uniform samplerCube uLive; uniform float uNear;
+void main(){ vec3 v = cameraPosition - vP; float far = length(v); v /= far; vec3 n = normalize(vN); vec2 r = vUv; vec4 z = texture2D(tV, vec2(r.x / 19., r.y / 33.)), y = texture2D(tV, vec2(r.x / 6.1, r.y / 11.) + .2), s = texture2D(tV, vec2(r.x / 4.7, r.y / 71.)), t = texture2D(tV, vec2(r.x / 2.3 + .4, r.y / 26.)), w = texture2D(tV, vec2(.37, r.y / 90.));
+  float x = r.x + (w.r - .5) * 1.5 + (z.g - .5) * .5, lane = (fract(x / 3.4 + .5) - .5) * 3.4, j = (abs(lane) - .76) / .27, rut = exp(-j * j) * smoothstep(.25, .62, s.g * .5 + z.b * .5), line = smoothstep(.50, .66, s.a * .55 + t.g * .45), deep = clamp(rut * .8 + line * .35, 0., 1.);
+  int ia = int(uTwo.x + .5), ib = int(uTwo.y + .5), ic = int(uTwo.z + .5); vec4 A = uLay[ia], B = uLay[ib], C = uLay[ic], ca = texture(tG, vec3(r * A.x, ia)), cb = texture(tG, vec3(r * B.x, ib)), cc = texture(tG, vec3(r * C.x, ic)); vec3 na = texture(tN, vec3(r * A.x, ia)).rgb, nb = texture(tN, vec3(r * B.x, ib)).rgb, nc = texture(tN, vec3(r * C.x, ic)).rgb;
+  float side = uRoad.x - abs(r.x), edge = smoothstep(1.5, -.1, side), g = smoothstep(.50, .66, edge * .95 + (1. - abs(lane) / 1.7) * smoothstep(.50, .72, z.r) * .42 + (y.b - .5) * .7 + (cb.a - ca.a) * .22 - deep * .5), st = smoothstep(.48, .62, z.g * .5 + y.r * .3 + (cc.a - ca.a) * .35);
+  float la = dot(ca.rgb, vec3(.3, .59, .11)), lc = dot(cc.rgb, vec3(.3, .59, .11)); vec3 clay = vec3(.135, .078, .045) * (.35 + .65 * la / dot(uMean[ia], vec3(.3, .59, .11))) * mix(.78, 1.2, t.r), grit = mix(vec3(.15, .105, .07), cc.rgb, .35) * (.3 + .7 * lc / dot(uMean[ic], vec3(.3, .59, .11))), alb = mix(mix(clay, grit, st * .8), ca.rgb * .8, smoothstep(.62, .8, y.g) * (1. - deep) * .6); alb *= mix(1.15, .62, deep); alb = mix(alb, cb.rgb * vec3(.95, .9, .8), g);
+  float low = deep * .34 + z.b * .44 + y.r * .34 - g * .5 - edge * .1, pud = smoothstep(.655, .69, low), wet = smoothstep(.40, .64, low) * (1. - g); alb *= mix(1., .50, wet); alb = mix(alb, vec3(.060, .040, .024), pud * .8); float rough = mix(mix(.92, .46, wet), .05, pud), sun = sunAt(vS);
+  vec2 b = (mix(mix(na, nc, st), nb, g).rg - .5) * 2.6 + vec2((t.a - .5) * 1.1 + sign(lane) * sign(abs(lane) - .76) * rut * .5, (y.a - .5) * .5); n = bump(n, vP, r, b * (1. - pud) / (1. + far * .02) + (texture2D(tV, vP.xz / 3. + uT * .02).rg - .5) * .03 * pud);
+  float nv = clamp(dot(n, v), .001, 1.), nl = max(dot(n, uSun), 0.), F = .02 + .98 * pow(1. - nv, 5.); vec3 R = reflect(-v, n); R.y = abs(R.y); vec3 m = uNear < .5 ? mirror(R, max(rough, .06)) * .55 : textureLod(uLive, normalize(vP + R * 24. - uEye), clamp(log2(rough * rough * 190. + .5), 0., 6.5)).rgb;
+  vec3 c = alb * (skyLight(n) * vT.a + uSunC * nl * sun) + m * mix(.03 * wet, F, max(pud, wet * .35)) + uSunC * sun * glint(n, v, max(rough, .12), vec3(.03)) * max(wet * .5, pud) + alb * beam(vP, n); gl_FragColor = vec4(haze(c, vP), 1.); }`;
 
 /* Inside a tunnel: tiled lower wall, grimy concrete above, strips of light every 9 m, daylight only near the mouths. uv: metres round the arch, metres along. mark.x: 1 tiles, 0 concrete. */
 export const TUBE = `${HELP} uniform sampler2D tC, tV; varying vec4 vM; void main(){ vec3 v = normalize(cameraPosition - vP), n = normalize(vN); if (!gl_FrontFacing) n = -n; float s = vUv.y, o = open(s), beat = (s - uBore.x - 4.) * .698, lamp = .62 + .38 * cos(beat); vec3 c = texture2D(tC, vUv / 2.9).rgb * 4.4, alb = vT.rgb * mix(vec3(1.), c, .55); vec4 z = texture2D(tV, vec2(vUv.x / 9., s / 37.)); alb *= .7 + .6 * z.g;

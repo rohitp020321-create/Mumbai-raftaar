@@ -33,12 +33,20 @@ export const SEA = `uniform sampler2D tN; void main(){ vec3 d = vP - cameraPosit
    kinds: 0 plaster, 1 window picture, 2 plain paint, 3 tower wall, 4 lamp, 5 metal, 6 bark, 7 leaves (own material), 8 shirt, 9 trousers, 10 skin, 11 hair and shoes, 12 printed board, 13 gold, 14 water.
    Only with FRONTS, the buildings of the other roads: 15 glass wall, 16 shop board, 17 roof tiles, 18 cut stone, 19 corrugated sheet, 20 second paint. Each copy can have a paint of its own. */
 export const HOUSEV = `uniform mat4 uShadeM; uniform float uT; attribute vec4 tint, mark; varying vec3 vP, vN, vS; varying vec2 vUv; varying vec4 vT, vM;
+#ifdef BLOOM
+varying vec3 vB;
+#endif
 void main(){ mat4 m = modelMatrix; vec2 o = vec2(.37, .71);
   #ifdef USE_INSTANCING
   m = m * instanceMatrix; o = m[3].xz;
   #endif
   vec4 w = m * vec4(position, 1.); vP = w.xyz; vN = normalize(mat3(m) * normal); vUv = uv; vT = vec4(tint.rgb * tint.rgb, tint.a);
   #ifdef USE_INSTANCING_COLOR
+  #ifdef BLOOM
+  vB = instanceColor;
+  #elif defined(HUES)
+  vT.rgb *= instanceColor;
+  #endif
   float k_ = mark.x * 255.; if (k_ < 1.5 || abs(k_ - 3.) < .5 || abs(k_ - 15.) < .5 || k_ > 19.5 || (abs(k_ - 18.) < .5 && mark.y < .002)) vT.rgb *= instanceColor;
   #endif
   #ifdef WIND
@@ -120,9 +128,17 @@ void main(){
   if (glass > .01) { vec3 m = normalize(n + (vec3(hash(vec2(id, seed)), hash(vec2(seed, id)), hash(vec2(id + 3., seed))) - .5) * .05); float nv = max(dot(m, v), .02), F = .05 + .95 * pow(1. - nv, 5.); c = c * (1. - F * glass) + (mirror(reflect(-v, m), .08) * F * 1.5 + uSunC * sun * glint(m, v, .16, vec3(.05))) * glass * (.35 + .65 * ao); }
   gl_FragColor = vec4(haze(c, vP), 1.); }`;
 /* Palm fronds and bushes: a picture with holes. Light comes through them as well as off them. */
-export const LEAF = `uniform sampler2D tF; varying vec4 vM; void main(){
+export const LEAF = `uniform sampler2D tF; varying vec4 vM;
+#ifdef BLOOM
+varying vec3 vB;
+#endif
+void main(){
   vec4 t = texture2D(tF, vUv); vec2 d = fwidth(vUv) * vec2(1024., 768.); float a = t.a * (1. + max(0., .5 * log2(dot(d, d) * .5 + 1e-5)) * .30); a = (a - .46) / max(fwidth(a), .004) + .5; if (a < .08) discard;
-  vec3 n = normalize(vN), v = normalize(cameraPosition - vP), alb = t.rgb * vT.rgb * mix(.82, 1.18, vM.w); float ao = vT.a, sun = sunAt(vS), f = dot(n, uSun), nv = abs(dot(n, v));
+  vec3 n = normalize(vN), v = normalize(cameraPosition - vP), alb = t.rgb * vT.rgb * mix(.82, 1.18, vM.w);
+  #ifdef BLOOM
+  { vec2 g = vUv * vec2(64., 48.), e = fract(g) - .5; alb = mix(alb, vB * mix(.6, 1.15, hash(floor(g) + 5.)), step(hash(floor(g) + floor(vM.w * 91.)), .46) * smoothstep(.55, .3, length(e))); }   /* a tree in flower */
+  #endif
+  float ao = vT.a, sun = sunAt(vS), f = dot(n, uSun), nv = abs(dot(n, v));
   vec3 c = alb * (skyLight(n) * ao * 1.05 + uSunC * sun * mix(.45, 1., ao) * (max(f, 0.) * .85 + max(-f, 0.) * .55 * vec3(1.15, 1.2, .45) + .10)) + mirror(reflect(-v, n), .5) * (.02 + .18 * pow(max(0., 1. - nv), 4.)) * ao * .6;
   gl_FragColor = vec4(haze(c, vP), clamp(a, 0., 1.)); }`;
 /* Lamp glow: a soft star that never gets smaller than a couple of dots, so the far shore still twinkles. */

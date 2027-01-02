@@ -8,6 +8,7 @@ import { RealRoad, LOOKS } from './realroad.js';
 import { ROADSIDE } from './realland.js';
 import { Stage, readCity } from './realkit.js';
 import { Bits } from './realfx.js';
+import { shoot } from './realgreen.js';
 import { ROUTES } from './data.js';
 import { readModel, readFleet, Fleet, makeRealCar, makeRealBike, thin, carLight } from './realcar.js';
 
@@ -45,7 +46,7 @@ let soil = null; const still = f => new Promise((ok, no) => { const i = new Imag
 
 /* Buildings come in families, fetched when a road first needs them, with one sheet of windows and shops for all. */
 const stood = {}, have = {}, family = name => stood[name] ||= bytes(`h-${name}.bin`).then(b => { Object.assign(store.city, readCity(b)); have[name] = true; }).catch(e => { stood[name] = null; throw e; });
-let front = null; const fronts = () => front ||= Promise.all([pic('fro-c.webp', { sharp: 4, colour: true, clamp: true }), pic('fro-l.webp', { sharp: 4, clamp: true }), json('fronts.json')]).then(([c, l, spots]) => { store.froC = c; store.froL = l; store.frontTowers = [0, 1, 2].map(i => new THREE.Vector4(...spots[`tower${i}`].slice(0, 4))); }).catch(e => { front = null; throw e; }), homesOf = route => LOOKS[route.id]?.homes?.split(' ') || [];
+let front = null; const fronts = () => front ||= Promise.all([pic('fro-c.webp', { sharp: 4, colour: true, clamp: true }), pic('fro-l.webp', { sharp: 4, clamp: true }), json('fronts.json'), pic('flora.webp', { sharp: 4, colour: true, clamp: true })]).then(([c, l, spots, flora]) => { store.froC = c; store.froL = l; store.flora = flora; store.frontTowers = [0, 1, 2].map(i => new THREE.Vector4(...spots[`tower${i}`].slice(0, 4))); }).catch(e => { front = null; throw e; }), homesOf = route => LOOKS[route.id]?.homes?.split(' ') || [];
 
 /* Traffic comes one file per kind of vehicle, fetched when a road first needs it. Town buses share a body; the police drive the SUV. */
 const got = {}, traffic = {};
@@ -85,7 +86,7 @@ export class RealView extends View {
   async ready(route, ...specs) { if (this.plain) return; await Promise.all([skyOf(this.skyFor(route)), ...(route.id === 'marine' ? [] : [grounds(), fronts(), ...homesOf(route).map(family)]), cars(Object.keys(route.mix)), ...specs.map(s => fileOf(s)).filter(Boolean).map(n => model(n))]); this.fleet.add(traffic); }
   wear(name) { if (store.name === name) return; Object.assign(store, here[name]); this.sky.dispose(); this.sky = new Sky({ base: store.base, k: store.k }, store.info, store.set); this.sky.use(this.renderer); }
   makeWorld(track) {
-    const r = track.route; this.sky.dome.removeFromParent(); if (!this.can(r)) return super.makeWorld(track); this.wear(this.skyFor(r)); if (store.printed !== r.id) { store.prints?.dispose(); store.prints = prints(r); store.printed = r.id; } return r.id === 'marine' ? new RealWorld(track, store, this.sky) : new RealRoad(track, store, this.sky);
+    const r = track.route; this.sky.dome.removeFromParent(); if (!this.can(r)) return super.makeWorld(track); this.wear(this.skyFor(r)); if (store.printed !== r.id) { store.prints?.dispose(); store.prints = prints(r); store.printed = r.id; } if (r.id === 'marine') return new RealWorld(track, store, this.sky); store.far ||= shoot(this.renderer, store); return new RealRoad(track, store, this.sky);
   }
   /* The player's car starts as its simple model if the full one is still on its way. */
   makeRider(spec) {
