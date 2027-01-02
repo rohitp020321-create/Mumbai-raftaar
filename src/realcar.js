@@ -77,6 +77,8 @@ void main(){
   else if (vB.z > 3.5) { alb = texture2D(tPlate, vUv).rgb; alb *= alb; } else if (vB.z > 2.5) glow = vec3(5., 5.5, 6.2); else if (vB.z > 1.5) glow = vec3(4.2, 4.1, 3.9) * mix(.15, 1., uLit); else if (vB.z > .5) glow = vec3(3.1, .10, .05) * (.06 + .8 * uLit + brake * 3.4);
   vec3 c = skin(alb, n, v, rough, vA.a, vAo, sun, vB.y);
   if (vB.y > 0.) { float h = hideSpec(nv, vAo, .05); c = c * (1. - F * vB.y) + (seen(r, t) * F * h + uSunC * sun * glint(n, v, max(sqrt(.0009 + wide), .07), vec3(.05))) * vB.y; }
+  /* an edge thinner than a pixel must not flash at full sun, or it turns into a row of dots */
+  c = min(c, mix(vec3(60.), uSunC * .2 + .25, smoothstep(.03, .15, wide)));
   gl_FragColor = vec4(haze(c + glow, vP), 0.);
   #endif
 }`;
