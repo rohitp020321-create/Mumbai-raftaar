@@ -6,7 +6,8 @@ CUBE = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1
 O = [0, 0]
 
 
-def mesh(m, v, t): V, F = parts.setdefault(m, ([], [])); k = sum(len(q) for q in V); V.append(np.asarray(v, float) + [O[0], O[1], 0]); F.append(np.asarray(t) + k)
+COUNT = {}
+def mesh(m, v, t): V, F = parts.setdefault(m, ([], [])); k = COUNT.get(id(V), 0); COUNT[id(V)] = k + len(v); V.append(np.asarray(v, float) + [O[0], O[1], 0]); F.append(np.asarray(t) + k)
 def box(m, x0, x1, y0, y1, z0, z1): mesh(m, CUBE * [x1 - x0, y1 - y0, z1 - z0] + [x0, y0, z0], CT)
 def frame(m, x0, x1, y0, y1, z0, z1, w): box(m, x0, x1, y0, y0 + w, z0, z1); box(m, x0, x1, y1 - w, y1, z0, z1); box(m, x0, x0 + w, y0 + w, y1 - w, z0, z1); box(m, x1 - w, x1, y0 + w, y1 - w, z0, z1)
 def quad(m, a, b, c, d): mesh(m, [a, b, c, d], [[0, 1, 2], [0, 2, 3]])
@@ -101,8 +102,10 @@ LIST = [('teak1', 1.9, 1.5, lambda w, h: casement(w, h, 3, 'teak', cur=[C('linen
  ('slide1', 2.0, 1.4, lambda w, h: slide(w, h, cur=[C('linen', 0, 1)])), ('slide2', 2.0, 1.4, lambda w, h: slide(w, h, grill=True, back='blue')), ('door1', 2.2, 2.35, lambda w, h: door(w, h, 'teak', cur=[C('linen', .5, 1)], open_=True)), ('door2', 2.2, 2.35, lambda w, h: door(w, h, 'cream2', 3, cur=[C('mustard', 0, .5)])), ('door3', 2.2, 2.35, lambda w, h: door(w, h, 'green', 2, back='blue')),
  ('shut1', 1.5, 1.5, lambda w, h: shutters(w, h, 'green')), ('shut2', 1.5, 1.5, lambda w, h: shutters(w, h, 'teak')), ('strip1', 3.2, 1.45, lambda w, h: slide(w, h, 5, cur=[C('linen', 0, .3), C('sky', .62, 1)])), ('strip2', 3.2, 1.45, lambda w, h: casement(w, h, 6, 'cream2', tr=.3, bars=0)), ('vent', .7, .7, lambda w, h: steel(w, h, 2, 2, 'iron')),
  ('stair', 1.4, 2.6, lambda w, h: steel(w, h, 3, 7, 'iron', back='marble', sun=True)), ('shop1', 3.2, 2.7, shop), ('shop2', 3.2, 2.7, lambda w, h: shop(w, h, 'marble', 'rust')), ('roller', 2.8, 2.6, roller), ('enter', 2.6, 2.8, entrance), ('ac', .95, .66, lambda w, h: aircon()), ('tower0', 12.8, 6.4, lambda w, h: tower(0)), ('tower1', 12.8, 6.4, lambda w, h: tower(1)), ('tower2', 12.8, 6.4, lambda w, h: tower(2))]
-# pack in rows; the towers are drawn at half scale on their own line
-scale = lambda n: .5 if n.startswith('tower') else 1.0; gap = .30; x = y = row = 0; span = N / PX; real = []
+NAME, EXTRA = 'win', {}
+if len(sys.argv) > 3: exec(open(sys.argv[3]).read())   # fronts.py: the same tools, another list
+# pack in rows; the towers and big doors are drawn at half scale
+scale = lambda n: .5 if n.startswith('tow') else 1.0; gap = .30; x = y = row = 0; span = N / PX; real = []
 for n, w, h, f in sorted(LIST, key=lambda q: -q[2] * scale(q[0])):
     s = scale(n); W_, H_ = w * s + (gap if s == 1 else 0), h * s + (gap if s == 1 else 0)
     if x + W_ > span + 1e-6: x = 0; y += row; row = 0
@@ -111,14 +114,14 @@ print('used height', round(y + row, 2), 'of', span); assert y + row <= span
 for n, w, h, f, X, Y, s in real:
     if s == 1: O[:] = [X, Y]; f(w, h)
     else:
-        keep = parts; globals()['parts'] = {}; k0 = len(lamps); O[:] = [0, 0]; f(w, h)
-        for m, (V, F) in parts.items(): V_, F_ = keep.setdefault(m, ([], [])); b = sum(len(q) for q in V_); V_.append(np.concatenate(V) * s + [X, Y, 0]); F_.append(np.concatenate([q for q in F]) + b)
+        keep = parts; globals()['parts'] = {}; OLD = globals().setdefault('OLD', []); OLD.append(globals()['parts']); k0 = len(lamps); O[:] = [0, 0]; f(w, h)
+        for m, (V, F) in parts.items(): V_, F_ = keep.setdefault(m, ([], [])); b = COUNT.get(id(V_), 0); COUNT[id(V_)] = b + sum(len(q) for q in V); V_.append(np.concatenate(V) * s + [X, Y, 0]); F_.append(np.concatenate([q for q in F]) + b)
         globals()['parts'] = keep
     spots[n] = [round(q, 5) for q in (X / span, 1 - Y / span, w * s / span, h * s / span)] + [w, h]   # left, bottom (from the top), width, height; metres
-json.dump(spots, open(f'{out}/windows.json', 'w'))
+json.dump(spots, open(f"{out}/{'windows' if NAME == 'win' else 'fronts'}.json", 'w'))
 
 COL = dict(plaster=(.72, .70, .66), teak=(.17, .075, .030), cream2=(.62, .56, .44), iron=(.035, .037, .04), green=(.035, .12, .075), alu=(.42, .43, .44), white=(.75, .75, .73), cream=(.66, .58, .42), blue=(.30, .46, .52), marble=(.62, .60, .56), ceiling=(.75, .74, .70), floor=(.25, .19, .14), wood=(.14, .07, .035), dim=(.10, .10, .105), teal=(.05, .22, .24), rust=(.42, .10, .05), linen=(.74, .68, .56), mustard=(.62, .36, .07), sky=(.40, .55, .66), pink=(.66, .36, .36), ac=(.66, .65, .60), pit=(.02, .02, .022), steelgrey=(.24, .27, .30), brass=(.55, .36, .10), tcream=(.66, .60, .50), tgrey=(.38, .40, .43), tpink=(.60, .46, .40), dusk=(.055, .060, .070), ink=(.05, .055, .065), glass=(0, 0, 0))
-CLOTH = ('linen', 'mustard', 'sky')
+COL.update(EXTRA); CLOTH = ('linen', 'mustard', 'sky') if NAME == 'win' else ('linen', 'mustard', 'sky', *[f'p{i}' for i in range(14)], 'mint')
 def setup():
     bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = SPP; sc.cycles.use_denoising = True; sc.cycles.max_bounces = 6; sc.render.resolution_x = sc.render.resolution_y = N; sc.view_settings.view_transform = 'Raw'; sc.render.image_settings.file_format = 'OPEN_EXR'; sc.render.image_settings.color_depth = '32'
     w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; c = bpy.data.cameras.new('c'); c.type = 'ORTHO'; c.ortho_scale = span; o = bpy.data.objects.new('c', c); o.location = (span / 2, span / 2, 20); sc.collection.objects.link(o); sc.camera = o; return sc, w
@@ -127,22 +130,24 @@ def mats(mode):
         if m == 'glass' and mode != 'mask': continue
         v, t = np.concatenate(V), np.concatenate(F); me = bpy.data.meshes.new(m); me.vertices.add(len(v)); me.vertices.foreach_set('co', v.ravel().astype(np.float32)); me.loops.add(len(t) * 3); me.loops.foreach_set('vertex_index', t.ravel().astype(np.int32)); me.polygons.add(len(t)); me.polygons.foreach_set('loop_start', np.arange(0, len(t) * 3, 3, dtype=np.int32)); me.update(calc_edges=True)
         ob = bpy.data.objects.new(m, me); bpy.context.scene.collection.objects.link(ob); a = bpy.data.materials.new(m); a.use_nodes = True; nt = a.node_tree; nt.nodes.clear(); u = nt.nodes.new('ShaderNodeOutputMaterial')
-        if mode == 'mask': e = nt.nodes.new('ShaderNodeEmission'); e.inputs[0].default_value = (1, 1, 1, 1) if m == 'glass' else (0, 0, 0, 1); nt.links.new(e.outputs[0], u.inputs[0])
+        # glass is marked, and on the second sheet also where the wall shows, so that it can be painted
+        if mode == 'mask': e = nt.nodes.new('ShaderNodeEmission'); e.inputs[0].default_value = ((1, 1, 1, 1) if m == 'glass' else (0, 0, 0, 1)) if NAME == 'win' else (float(m == 'glass'), 0, float(m == 'plaster'), 1); nt.links.new(e.outputs[0], u.inputs[0])
         else:
             d = nt.nodes.new('ShaderNodeBsdfDiffuse'); d.inputs[0].default_value = (*COL[m], 1)
             if m in CLOTH: t2 = nt.nodes.new('ShaderNodeBsdfTranslucent'); t2.inputs[0].default_value = (*COL[m], 1); x = nt.nodes.new('ShaderNodeMixShader'); x.inputs[0].default_value = .45; nt.links.new(d.outputs[0], x.inputs[1]); nt.links.new(t2.outputs[0], x.inputs[2]); nt.links.new(x.outputs[0], u.inputs[0])
             else: nt.links.new(d.outputs[0], u.inputs[0])
         me.materials.append(a)
-def shot(name): bpy.context.scene.render.filepath = f'{WORK}/{name}.exr'; bpy.ops.render.render(write_still=True); im = bpy.data.images.load(bpy.context.scene.render.filepath); a = np.array(im.pixels[:], np.float32).reshape(N, N, -1)[::-1, :, :3]; return a
+REUSE = os.environ.get('REUSE', '').split(',')   # pictures already taken that can be used again, e.g. w_day,w_lit
+def shot(name): bpy.context.scene.render.filepath = f'{WORK}/{name}.exr'; name in REUSE or bpy.ops.render.render(write_still=True); im = bpy.data.images.load(bpy.context.scene.render.filepath); a = np.array(im.pixels[:], np.float32).reshape(N, N, -1)[::-1, :, :3]; return a
 sc, w = setup(); w.node_tree.nodes['Background'].inputs[0].default_value = (1, 1, 1, 1); w.node_tree.nodes['Background'].inputs[1].default_value = 1; mats('day'); day = shot('w_day')
 sc, w = setup(); w.node_tree.nodes['Background'].inputs[1].default_value = 0; mats('lit')
 for lx, ly, lz, p in lamps: l = bpy.data.lights.new('l', 'POINT'); l.energy = 15 * p; l.shadow_soft_size = .12; o = bpy.data.objects.new('l', l); o.location = (lx, ly, lz); sc.collection.objects.link(o)
 lit = shot('w_lit'); sc, w = setup(); sc.cycles.samples = 16; sc.cycles.use_denoising = False; w.node_tree.nodes['Background'].inputs[1].default_value = 0; mats('mask'); mask = shot('w_mask')
 from PIL import Image
-enc = lambda a: (np.clip(a, 0, 1) ** (1 / 2.2) * 255 + .5).astype(np.uint8); Image.fromarray(enc(day)).save(f'{out}/win-c.webp', quality=90, method=6); L = (lit * [.3, .5, .2]).sum(-1)
+enc = lambda a: (np.clip(a, 0, 1) ** (1 / 2.2) * 255 + .5).astype(np.uint8); Image.fromarray(enc(day)).save(f'{out}/{NAME}-c.webp', quality=90, method=6); L = (lit * [.3, .5, .2]).sum(-1)
 # the towers have no rooms: their lit windows are simply their glass
 g = mask[..., 0]; flat = np.zeros((N, N), bool)
 for n, q in spots.items():
     if n.startswith('tower'): x0, y1, w_, h_ = [int(round(v * N)) for v in q[:4]]; flat[y1 - h_:y1, x0:x0 + w_] = True
-L = np.where(flat, g * .5 * np.clip(day.mean(-1) * 3 + .4, 0, 1), L); Image.fromarray(np.stack([enc(L), (g * 255).astype(np.uint8), np.zeros((N, N), np.uint8)], -1)).save(f'{out}/win-l.webp', quality=90, method=6)
-Image.fromarray(np.hstack([enc(day), np.stack([enc(L * 1.0), enc(L * .62), enc(L * .30)], -1)])).save(WORK + '/winsheet.png'); print({f: os.path.getsize(f'{out}/{f}') // 1024 for f in ('win-c.webp', 'win-l.webp')}, 'KB', round(time.time() - T0, 1), 's')
+L = np.where(flat, g * .5 * np.clip(day.mean(-1) * 3 + .4, 0, 1), L); Image.fromarray(np.stack([enc(L), (g * 255).astype(np.uint8), np.zeros((N, N), np.uint8) if NAME == 'win' else (mask[..., 2] * 255).astype(np.uint8)], -1)).save(f'{out}/{NAME}-l.webp', quality=90, method=6)
+Image.fromarray(np.hstack([enc(day), np.stack([enc(L * 1.0), enc(L * .62), enc(L * .30)], -1)])).save(WORK + f'/{NAME}sheet.png'); print({f: os.path.getsize(f'{out}/{f}') // 1024 for f in (f'{NAME}-c.webp', f'{NAME}-l.webp')}, 'KB', round(time.time() - T0, 1), 's')

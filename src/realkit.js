@@ -30,28 +30,83 @@ export const SEA = `uniform sampler2D tN; void main(){ vec3 d = vP - cameraPosit
   float foam = smoothstep(.60, .80, a.b * .6 + b.b * .5) * calm; col = mix(col, vec3(.55) * skyLight(vec3(0., 1., 0.)), foam * .35); gl_FragColor = vec4(haze(col, vP), 1.); }`;
 
 /* Buildings, lamps, people and street furniture. mark: kind, window number.
-   kinds: 0 plaster, 1 window picture, 2 plain paint, 3 tower wall, 4 lamp, 5 metal, 6 bark, 7 leaves (own material), 8 shirt, 9 trousers, 10 skin, 11 hair and shoes, 12 printed board, 13 gold, 14 water. */
+   kinds: 0 plaster, 1 window picture, 2 plain paint, 3 tower wall, 4 lamp, 5 metal, 6 bark, 7 leaves (own material), 8 shirt, 9 trousers, 10 skin, 11 hair and shoes, 12 printed board, 13 gold, 14 water.
+   Only with FRONTS, the buildings of the other roads: 15 glass wall, 16 shop board, 17 roof tiles, 18 cut stone, 19 corrugated sheet, 20 second paint. Each copy can have a paint of its own. */
 export const HOUSEV = `uniform mat4 uShadeM; uniform float uT; attribute vec4 tint, mark; varying vec3 vP, vN, vS; varying vec2 vUv; varying vec4 vT, vM;
 void main(){ mat4 m = modelMatrix; vec2 o = vec2(.37, .71);
   #ifdef USE_INSTANCING
   m = m * instanceMatrix; o = m[3].xz;
   #endif
   vec4 w = m * vec4(position, 1.); vP = w.xyz; vN = normalize(mat3(m) * normal); vUv = uv; vT = vec4(tint.rgb * tint.rgb, tint.a);
+  #ifdef USE_INSTANCING_COLOR
+  float k_ = mark.x * 255.; if (k_ < 1.5 || abs(k_ - 3.) < .5 || abs(k_ - 15.) < .5 || k_ > 19.5 || (abs(k_ - 18.) < .5 && mark.y < .002)) vT.rgb *= instanceColor;
+  #endif
   #ifdef WIND
   float k = uv.x * uv.x * WIND; w.xyz += k * vec3(sin(uT * 1.7 + w.z * .31 + w.y * .8), sin(uT * 2.3 + w.x * .53 + uv.x * 3.) * .7, cos(uT * 1.3 + w.x * .27 + w.y * .6)); vP = w.xyz;
   #endif
   vM = vec4(mark.xy * 255., fract(o * vec2(.01371, .02917))); vS = (uShadeM * vec4(vP + vN * .08, 1.)).xyz; gl_Position = projectionMatrix * (viewMatrix * w); }`;
 export const HOUSE = `uniform sampler2D tC, tW, tL, tP; uniform vec4 uTower[3]; varying vec4 vM;
+#ifdef FRONTS
+uniform sampler2D tS;
+/* A line a metres to each side of d = 0, never thinner than what the screen can show. */
+vec3 warmth(float a){ return fract(a * 7.3) < .55 ? vec3(1., .78, .50) : vec3(.78, .90, 1.); }
+float bar(float d, float a, float w){ return clamp((a - d) / max(w, 1e-4) + .5, 0., 1.); }
+float grime(vec2 q, float seed){ float s = dot(texture2D(tC, vec2(q.x / 5.3, q.y / 37.) + seed * .1).rgb, vec3(1.5)), g = dot(texture2D(tC, q / 19. + seed * .07).rgb, vec3(1.5)); return smoothstep(.5, 1.2, s) * .6 + smoothstep(.45, 1.25, g) * .4; }
+#endif
 const vec3 SHIRT[10] = vec3[10](vec3(.72, .70, .66), vec3(.10, .24, .48), vec3(.50, .04, .04), vec3(.62, .36, .04), vec3(.025, .025, .03), vec3(.05, .26, .17), vec3(.58, .16, .30), vec3(.30, .44, .58), vec3(.70, .48, .28), vec3(.20, .07, .28));
 const vec3 TROUSER[5] = vec3[5](vec3(.035, .05, .10), vec3(.02, .02, .022), vec3(.30, .24, .15), vec3(.11, .11, .12), vec3(.07, .11, .20));
 void main(){
   vec3 v = normalize(cameraPosition - vP), n = normalize(vN), alb, glow = vec3(0.); float kind = floor(vM.x + .5), id = floor(vM.y + .5), seed = vM.z * 97. + vM.w * 31., glass = 0., rough = .86, metal = 0., ao = vT.a, sun = sunAt(vS);
   if (kind == 1. || kind == 3.) { vec3 c, l; vec2 cell = vec2(0.);
-    if (kind == 3.) { vec4 t = uTower[int(id)]; vec2 k = vUv / vec2(12.8, 6.4), f = fract(k), dx = dFdx(k) * t.zw, dy = dFdy(k) * t.zw; cell = floor(vUv / 3.2) + 7.; f = vec2(t.x + f.x * t.z, 1. - t.y + f.y * t.w); c = textureGrad(tW, f, dx, dy).rgb; l = textureGrad(tL, f, dx, dy).rgb; }
-    else { vec2 h = vUv / 32., q = vec2(h.x, 1. - h.y); c = texture2D(tW, q).rgb; l = texture2D(tL, q).rgb; if (h.y > .6 && h.x < (h.y > .8 ? .8 : .4)) cell = floor(h * 10.) + 3.; }
-    alb = c * mix(vec3(1.), vT.rgb, .8) * .9; glass = l.g; rough = mix(.8, .3, glass); float a = hash(vec2(id + cell.x * 3.1, seed + cell.y * 1.7)), b = hash(vec2(seed + cell.x, id * 1.3 + cell.y * 2.3)); vec3 warm = b < .62 ? vec3(1., .56, .22) : b < .86 ? vec3(1., .74, .46) : vec3(.72, .86, 1.);
-    glow = warm * pow(l.r, 2.2) * step(a, .46) * (.5 + .9 * hash(vec2(a, b))) * uLit * 3.4; }
+    #ifdef FRONTS
+    vec2 tq = vUv * 2.;
+    #else
+    vec2 tq = vUv;
+    #endif
+    if (kind == 3.) { vec4 t = uTower[int(id)]; vec2 k = tq / vec2(12.8, 6.4), f = fract(k), dx = dFdx(k) * t.zw, dy = dFdy(k) * t.zw; cell = floor(tq / 3.2) + 7.; f = vec2(t.x + f.x * t.z, 1. - t.y + f.y * t.w); c = textureGrad(tW, f, dx, dy).rgb; l = textureGrad(tL, f, dx, dy).rgb; }
+    else { vec2 h = vUv / 32., q = vec2(h.x, 1. - h.y); c = texture2D(tW, q).rgb; l = texture2D(tL, q).rgb;
+      #ifndef FRONTS
+      if (h.y > .6 && h.x < (h.y > .8 ? .8 : .4)) cell = floor(h * 10.) + 3.;
+      #endif
+    }
+    #ifdef FRONTS
+    alb = c * mix(vec3(1.), vT.rgb * (kind == 1. ? 1. : .8) + (kind == 1. ? 0. : .2), kind == 1. ? l.b : 1. - l.g) * .94; if (kind == 1.) alb *= mix(1., .80 + .24 * grime(vP.xz + vP.y * vec2(.1, 1.), seed), l.b);
+    #else
+    alb = c * mix(vec3(1.), vT.rgb, .8) * .9;
+    #endif
+    glass = l.g; rough = mix(.8, .3, glass); float a = hash(vec2(id + cell.x * 3.1, seed + cell.y * 1.7)), b = hash(vec2(seed + cell.x, id * 1.3 + cell.y * 2.3)); vec3 warm = b < .62 ? vec3(1., .56, .22) : b < .86 ? vec3(1., .74, .46) : vec3(.72, .86, 1.);
+    glow = warm * pow(l.r, 2.2) * step(a, .46) * (.5 + .9 * hash(vec2(a, b))) * uLit * 3.4;
+    #ifdef FRONTS
+    if (kind == 1. && id > 250.5) glow = mix(vec3(1., .74, .46), vec3(.80, .90, 1.), step(.62, b)) * pow(l.r, 2.2) * (uLit * 3.2 + .16);   /* shops and lobbies keep their lights on */
+    #endif
+    }
+  #ifdef FRONTS
+  else if (kind == 0. || kind == 20.) { vec2 q = vUv * 2.; vec3 paint = vT.rgb; if (kind == 20.) { float h = hash(vec2(seed, 3.7)); paint = h < .42 ? vec3(.74, .72, .66) : h < .74 ? vT.rgb * vec3(.46, .42, .38) : mix(vT.rgb, vec3(.34, .12, .06), .7); }
+    float fine = dot(texture2D(tC, q / 2.9).rgb, vec3(1.5)), g = grime(q, seed); alb = paint * .76 * mix(1., fine, .5) * mix(vec3(.50, .49, .47), vec3(1.04), g); }
+  else if (kind == 15.) { /* a wall of glass: panes that each lean a hair differently, floor bands between, rooms behind */
+    vec2 q = vUv * 2., P = id < 1.5 ? vec2(1.6, 3.6) : vec2(1.28, 3.6), c = floor(q / P), f = q - c * P, w = fwidth(q); if (id > 2.5) { P = vec2(1.6, 40.); c = vec2(floor(q.x / P.x), 0.); f = vec2(q.x - c.x * P.x, 2.); }
+    float band = id > 2.5 ? 0. : bar(f.y, .95, w.y), far = smoothstep(.35, .9, max(w.x / P.x, w.y / P.y)), line = max(bar(min(f.x, P.x - f.x), .035, w.x), id > 2.5 ? 0. : max(bar(min(f.y, P.y - f.y), .04, w.y), bar(abs(f.y - .95), .03, w.y))); line *= 1. - far * .75; band = mix(band, .26, far);
+    vec2 room = vec2(floor(c.x / 3.) + id * 7., c.y); float a = hash(room + seed), b = hash(c + seed * 3.1), blind = step(b, .24) * step(1.6 + a * 1.4, f.y) * (1. - band);
+    vec3 tone = id < .5 ? vec3(.050, .075, .095) : id < 1.5 ? vec3(.045, .085, .070) : id < 2.5 ? vec3(.085, .065, .045) : vec3(.10, .15, .16), frame = id < 1.5 ? vec3(.30, .32, .33) : vec3(.05, .05, .052);
+    alb = mix(mix(vec3(.022, .026, .030), vec3(.26, .25, .22), blind * .8), tone * vT.rgb * 1.5, band); alb = mix(alb, frame, line);
+    vec3 m = normalize(n + (vec3(hash(c + 3.1 + seed), hash(c + 7.7 + seed), hash(c + 1.3 + seed)) - .5) * .022 * (1. - far)); float nv = max(dot(m, v), .02), F = mix(.20, 1., pow(1. - nv, 5.)); vec3 tint_ = mix(vec3(1.), vT.rgb * 1.25, .55);
+    vec3 r = reflect(-v, m); r.y = max(r.y, -.25); glow = warmth(a) * step(a, .40) * (1. - band) * (1. - line) * (.25 + .75 * smoothstep(.6, 3.3, f.y)) * (.5 + .7 * b) * uLit * .62;
+    vec3 c2 = alb * (skyLight(n) * ao + uSunC * sun * max(dot(n, uSun), 0.) * .5) + mirror(r, .05) * tint_ * F * (1. - line * .8) * (.30 + .70 * ao) + uSunC * sun * glint(m, v, .13, vec3(.16)) * (1. - line) * .8 + glow; gl_FragColor = vec4(haze(c2, vP), 1.); return; }
+  else if (kind == 16.) { /* a shop board, another one for every shop */
+    vec2 q = vUv * 2., dx = dFdx(q) / vec2(4., 8.), dy = dFdy(q) / vec2(4., 8.); float k = id > 250.5 ? 26. + floor(hash(vec2(seed, 2.3)) * 5.99) : floor(hash(vec2(seed + id * .37, id * 1.7)) * 25.99); vec2 u = (vec2(mod(k, 4.), floor(k / 4.)) + vec2(clamp(q.x, .004, .996), 1. - clamp(q.y, .01, .99))) / vec2(4., 8.); vec3 t = textureGrad(tS, vec2(u.x, 1. - u.y), dx, -dy).rgb; alb = t * t * .8; rough = .5; glow = alb * uLit * (.35 + 1.6 * step(hash(vec2(id, seed)), .6)); }
+  else if (kind == 17.) { /* Mangalore tiles: every row lies over the one below */
+    vec2 q = vUv * 2. / vec2(.235, .33), c = floor(q), f = fract(q); float far = smoothstep(.25, .9, max(fwidth(q.x), fwidth(q.y))), rise = sin(f.x * PI), t = hash(c + seed), moss = smoothstep(.75, 1.25, dot(texture2D(tC, vUv * .21 + seed * .1).rgb, vec3(1.5)));
+    alb = vT.rgb * mix(vec3(.62, .58, .60), vec3(1.2, 1.1, 1.), t) * mix(.50, 1.1, smoothstep(0., .7, rise)) * mix(.45, 1., smoothstep(0., .16, f.y)); alb = mix(alb, vT.rgb * .78, far); alb = mix(mix(alb, vec3(.030, .034, .022), .62), alb, moss); n = bump(n, vP, vUv, vec2(-cos(f.x * PI) * .75, .22) * (1. - far)); rough = .8; }
+  else if (kind == 18.) { /* cut stone in courses */
+    vec2 B = id < .5 ? vec2(.84, .42) : vec2(.40, .21), q = vUv * 2., k; float row = floor(q.y / B.y); k = vec2(q.x / B.x + mod(row, 2.) * .5 + hash(vec2(row, 4.)) * .2, q.y / B.y); vec2 c = floor(k), f = fract(k) * B, w = fwidth(q); float far = smoothstep(.2, .7, max(w.x / B.x, w.y / B.y)), d = min(min(f.x, B.x - f.x), min(f.y, B.y - f.y)), joint = bar(d, .011, max(w.x, w.y)) * (1. - far), t = hash(c), u = hash(c + 17.), g = grime(q, seed);
+    float grain = dot(texture2D(tC, q / 1.7 + t).rgb, vec3(1.5)); alb = vT.rgb * mix(mix(vec3(.66, .63, .62), vec3(1.16, 1.10, 1.), t), vec3(.92, .88, .83), far) * mix(vec3(1.), vec3(.86, .92, 1.02), u * .5) * mix(.62, 1.12, grain) * mix(.52, 1.05, g); alb = mix(alb, vT.rgb * .40, joint * .8); rough = .9;
+    vec2 e = vec2(smoothstep(.03, .0, f.x) - smoothstep(.03, .0, B.x - f.x), smoothstep(.03, .0, f.y) - smoothstep(.03, .0, B.y - f.y)); n = bump(n, vP, q, (-e * .55 + (vec2(u, t) - .5) * .10) * (1. - far)); }
+  else if (kind == 19.) { /* corrugated sheet, rusting from the overlaps */
+    vec2 q = vUv * 2.; float p = q.x / .083, w = fwidth(p), k = 1. - smoothstep(.22, .75, w), lap = fract(q.x / .83), r = smoothstep(.92, .55, dot(texture2D(tC, vec2(q.x / 3.1, q.y / 9.) + seed).rgb, vec3(1.5)) - .35 * smoothstep(.06, .0, min(lap, 1. - lap))); alb = vT.rgb * (.92 + .14 * sin(p * 6.2832) * k) * (.8 + .3 * hash(vec2(floor(q.x / .83), seed))); alb = mix(alb, vec3(.16, .062, .026), r * .62); n = bump(n, vP, q, vec2(cos(p * 6.2832) * .62 * k, 0.)); metal = .25 * (1. - r); rough = mix(.45, .85, r); }
+  #endif
+  #ifndef FRONTS
   else if (kind == 0.) { vec2 q = vUv * 2.; vec3 c = texture2D(tC, q / 2.9).rgb, w = texture2D(tC, vec2(q.x / 7.3, q.y / 41.) + seed * .1).rgb, g = texture2D(tC, q / 17. + seed * .07).rgb; float s = dot(w, vec3(1.5)), d = dot(g, vec3(1.5)); alb = vT.rgb * .74 * mix(1., dot(c, vec3(1.5)), .65) * mix(.62, 1.06, smoothstep(.55, 1.25, s)) * mix(vec3(.80, .77, .72), vec3(1.04), smoothstep(.5, 1.3, d)); }
+  #endif
   else if (kind == 6.) { /* palm bark: rings left by old leaves, streaks and lichen */
     float y = vUv.y * 6.5 + .12 * sin(vUv.x * 12.57) + .3 * hash(vec2(floor(vUv.y * 6.5), 3.)), r = fract(y), g = hash(floor(vec2(vUv.x * 18., vUv.y * 24.)) + 9.), q = texture2D(tC, vec2(vUv.x * .45, vUv.y * .22)).g * 2.4; alb = vT.rgb * mix(.45, 1.08, smoothstep(.0, .30, r)) * (.78 + .44 * g) * mix(.7, 1.15, q - .5); rough = .93; }
   else if (kind > 7.5 && kind < 10.5) { /* clothes and skin, different for everyone */
@@ -99,26 +154,27 @@ export function readCity(b) {
   const n = new DataView(b).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), V = head.vertices; let o = 4 + n; const up = x => (x + 3) & ~3, P = new Uint16Array(b, o, V * 3); o += up(V * 6); const D = new Uint8Array(b, o, V); o += up(V); const N = new Int8Array(b, o, V * 4); o += V * 4; const U = new Uint16Array(b, o, V * 2); o += V * 4; const C = new Uint8Array(b, o, V * 4); o += V * 4; const I = new Uint16Array(b, o, head.indices), out = {};
   for (const [name, sets] of Object.entries(head.sets)) out[name] = sets.map(({ v, vn, i, n: ni, lo, hi }) => {
     const g = new THREE.BufferGeometry(), p = new Float32Array(vn * 3), nor = new Int8Array(vn * 4), m = new Uint8Array(vn * 4); for (let k = 0; k < vn; k++) { for (let a = 0; a < 3; a++) { p[k * 3 + a] = lo[a] + P[(v + k) * 3 + a] / 65535 * (hi[a] - lo[a]); nor[k * 4 + a] = N[(v + k) * 4 + a]; } m[k * 4] = N[(v + k) * 4 + 3]; m[k * 4 + 1] = D[v + k]; }
-    g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(U.subarray(v * 2, (v + vn) * 2), x => x / 65535 * 64), 2)); g.setAttribute('tint', new THREE.BufferAttribute(C.slice(v * 4, (v + vn) * 4), 4, true)); g.setAttribute('mark', new THREE.BufferAttribute(m, 4, true)); g.setIndex(new THREE.BufferAttribute(I.slice(i, i + ni), 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(...lo).add(new THREE.Vector3(...hi)).multiplyScalar(0.5), Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2); g.userData.size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]; return g; });
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(U.subarray(v * 2, (v + vn) * 2), x => x / 65535 * (head.span || 64)), 2)); g.setAttribute('tint', new THREE.BufferAttribute(C.slice(v * 4, (v + vn) * 4), 4, true)); g.setAttribute('mark', new THREE.BufferAttribute(m, 4, true)); g.setIndex(new THREE.BufferAttribute(I.slice(i, i + ni), 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(...lo).add(new THREE.Vector3(...hi)).multiplyScalar(0.5), Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2); g.userData.size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]; g.userData.plan = head.plan?.[name]; return g; });
   return out;
 }
 
 /* Many copies of one thing. Close ones are drawn in full, far ones simply, ones behind the camera not at all. */
 export class Herd {
   /* levels: [{ geo, to, shadow, mirror }] from near to far; a mirror level is only for reflections. */
-  constructor(world, mat, levels) { this.at = []; this.w = world; this.levels = levels.map(l => ({ ...l, mat: l.mat || mat })); }
-  add(m) { this.at.push(m); }
+  constructor(world, mat, levels) { this.at = []; this.hue = []; this.w = world; this.levels = levels.map(l => ({ ...l, mat: l.mat || mat })); }
+  /* hue: this copy's own paint, as light from 0 to 1. */
+  add(m, hue) { if (hue) this.hue[this.at.length] = hue; this.at.push(m); }
   done() {
     const n = this.at.length; this.P = this.at.map(m => new THREE.Vector3().setFromMatrixPosition(m)); this.r = this.levels[0].geo.boundingSphere.radius + this.levels[0].geo.boundingSphere.center.length();
-    for (const l of this.levels) { const m = l.mesh = new THREE.InstancedMesh(l.geo, l.mat, n); m.frustumCulled = false; m.castShadow = !!l.shadow; if (l.cut) m.customDepthMaterial = l.cut; m.receiveShadow = true; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.userData.key = ''; if (l.mirror) m.layers.set(2); this.w.group.add(m); this.w.own.push(m); } this.w.herds.push(this); return this;
+    for (const l of this.levels) { const m = l.mesh = new THREE.InstancedMesh(l.geo, l.mat, n); m.frustumCulled = false; m.castShadow = !!l.shadow; if (l.cut) m.customDepthMaterial = l.cut; m.receiveShadow = true; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (this.hue.length) { m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3); m.instanceColor.setUsage(THREE.DynamicDrawUsage); } m.userData.key = ''; if (l.mirror) m.layers.set(2); this.w.group.add(m); this.w.own.push(m); } this.w.herds.push(this); return this;
   }
   /* wide: how far the picture opens to each side per metre ahead. rank: 0 weak phone, 1 middling, 2 strong, the only one with live shadows. */
   settle(eye, dir, wide, rank) {
     const R = this.r * Math.hypot(1, wide) + 1.5, near = [0.4, 0.65, 1][rank], real = this.levels.filter(l => !l.mirror), last = real[real.length - 1]; for (const l of this.levels) { l.n = 0; l.key = 0; l.reach = l.mirror ? l.to : l !== last ? l.to * near : rank || l.to > 320 ? l.to : l.to * 0.65; }
     for (let i = 0; i < this.at.length; i++) { const p = this.P[i], x = p.x - eye.x, z = p.z - eye.z, d = Math.hypot(x, z), ahead = x * dir.x + z * dir.z, on = ahead > -this.r && Math.abs(x * dir.z - z * dir.x) < Math.max(ahead, 0) * wide + R; let seen = false; for (const l of this.levels) { if (l.mirror) { if (rank > 1 && d < l.to) this.put(l, i); continue; } if (seen || d >= l.reach) continue; seen = true; if (on || rank > 1 && l.shadow && d < 70) this.put(l, i); } }
-    for (const l of this.levels) { const m = l.mesh; m.count = l.n; m.visible = l.n > 0; if (m.userData.key !== l.key) { m.userData.key = l.key; m.instanceMatrix.needsUpdate = true; } }
+    for (const l of this.levels) { const m = l.mesh; m.count = l.n; m.visible = l.n > 0; if (m.userData.key !== l.key) { m.userData.key = l.key; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; } }
   }
-  put(l, i) { this.at[i].toArray(l.mesh.instanceMatrix.array, l.n * 16); l.n++; l.key = (l.key * 31 + i + 1) % 1000003; }
+  put(l, i) { this.at[i].toArray(l.mesh.instanceMatrix.array, l.n * 16); if (l.mesh.instanceColor) l.mesh.instanceColor.array.set(this.hue[i] || [1, 1, 1], l.n * 3); l.n++; l.key = (l.key * 31 + i + 1) % 1000003; }
   get drawn() { return this.levels.reduce((a, l) => a + (l.mirror ? 0 : l.n * l.geo.index.count / 3), 0); }
 }
 

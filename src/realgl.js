@@ -70,7 +70,7 @@ export class Sky {
   dispose() { this.dome.removeFromParent(); this.dome.geometry.dispose(); this.dome.material.dispose(); this.env?.dispose(); this.u.tSky.value.dispose(); this.u.tK.value.dispose(); }
   /* Put this sky's light on everything. */
   use(renderer) {
-    const { info, set } = this, B = [.282095, .488603, .488603, .488603, 1.092548, 1.092548, .315392, 1.092548, .546274]; info.sh.forEach((c, i) => G.uSH.value[i].set(...c).multiplyScalar(B[i] * set.gain * set.fill));
+    const { info, set } = this, B = [.282095, .488603, .488603, .488603, 1.092548, 1.092548, .315392, 1.092548, .546274]; info.sh.forEach((c, i) => { const l = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722, k = set.calm || 0; G.uSH.value[i].set(...c.map(v => v + (l - v) * k)).multiplyScalar(B[i] * set.gain * set.fill); }); /* calm: how much colour to take out of the light */
     G.uSun.value.copy(this.dir); G.uSunC.value.set(...set.sunC); G.uFog.value.set(...set.fog); G.uLamp.value.set(...set.lamp); G.uLit.value = set.lit;
     this.env?.dispose(); this.env = this.box(renderer); G.uEnv.value = this.env.texture;
   }

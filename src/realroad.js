@@ -4,43 +4,50 @@ import { World, ENV } from './world.js';
 import { Geo, rgb, mixc } from './geo.js';
 import { atlasTex } from './art.js';
 import { G, mat } from './realgl.js';
-import { Kit, Herd, Stage, CHUNK, UP } from './realkit.js';
+import { Kit, Herd, Stage, CHUNK, UP, HOUSE, HOUSEV } from './realkit.js';
 import { LAND, LANDV, WALL, STEEL, ROADS, MUD, TUBE, POND, LEFT, LEFTV, FALL, ROADSIDE, MAXLAY, packGround, clouds } from './realland.js';
 import { PRE, POST, STEP } from './track.js';
 import { rng } from './sim.js';
 import { carLight } from './realcar.js';
+import { signs as boards } from './realsigns.js';
 
 const MED = 1.8, BLOCK = 150, old = World.prototype, lum = c => c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722, clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 /* What a colour in an old recipe means on the ground. */
 const sort = c => { const [r, g, b] = c, M = Math.max(r, g, b), s = M ? (M - Math.min(r, g, b)) / M : 0, l = lum(c); return s < 0.22 ? l < 0.035 ? 'dark' : 'grey' : g >= r && g > b * 1.12 ? 'green' : b > r && b >= g * 0.9 ? 'blue' : r > g * 1.75 ? 'red' : l > 0.33 ? 'sand' : 'brown'; };
+/* Wall paints: flats, lime-washed village houses, painted huts. */
+const WALLS = ['#f0e2cc', '#e7c9ad', '#dfe3da', '#f2e6b8', '#d6c2b0', '#e9dcd6', '#c9d6d8', '#eec7a8', '#e3a98c', '#b9cfc0', '#f1ead8', '#d9d4c8'], LIME = ['#e9dcc4', '#8fb7c4', '#e7b98a', '#f0e6d2', '#9cc08a', '#d98c6a', '#f2ede0', '#f0d9a0'], BRIGHT = ['#5fa3b5', '#d98c6a', '#e9c46a', '#8fb996', '#c9b6a0', '#b0606a', '#e6ddcc', '#7f9fc4'];
 const USUAL = { green: 0.21, brown: 0.19, red: 0.13, sand: 0.5, grey: 0.27, dark: 0.02, blue: 0.2 };
 
 /* How each road looks: its sky, and which photo stands for which kind of ground. */
 const BASE = { pave: 'paving', stone: 'cement', wall: 'panel', rock: 'rock', crag: 'moss', green: 'grass', wood: 'canopy', brown: 'dust', red: 'redmud', sand: 'sand', grey: 'cement', dark: 'tar', blue: 'cement', dry: [1.25, 1.08, 0.8], top: 'tar' };
 export const LOOKS = {
-  palm: { sky: 'sunrise', green: 'turf' },
-  sobo: { sky: 'gold', pave: 'flags', green: 'grass', brown: 'cement' },
-  sealink: { sky: 'noon', pave: 'panel' },
-  ghodbunder: { sky: 'lowcloud', pave: 'blocks', green: 'lawn', brown: 'redmud' },
-  weh: { sky: 'monsoon', pave: 'blocks', green: 'lawn', brown: 'redmud' },
-  bandra: { sky: 'pink', pave: 'paving', green: 'turf' },
-  coastal: { sky: 'sunday', pave: 'blocks', green: 'lawn' },
-  nh48: { sky: 'hot', pave: 'cement', green: 'grass', brown: 'dust', top: 'concrete' },
-  konkan: { sky: 'rainclear', pave: 'redmud', green: 'lawn', brown: 'redmud' },
-  ghat: { sky: 'mist', pave: 'cement', green: 'lawn', rock: 'cliff', brown: 'redmud' },
-  atal: { sky: 'blue', pave: 'panel', green: 'turf' },
-  samruddhi: { sky: 'storm', pave: 'cement', green: 'grass', brown: 'stony', top: 'concrete' },
-  bkc: { sky: 'night', pave: 'blocks', green: 'lawn', brown: 'cement' },
-  malabar: { sky: 'dusk', pave: 'flags', green: 'turf' },
+  palm: { sky: 'sunrise', green: 'turf', homes: 'towers' },
+  sobo: { sky: 'gold', pave: 'flags', green: 'grass', brown: 'cement', homes: 'stone' },
+  sealink: { sky: 'noon', pave: 'panel', homes: 'towers glass' },
+  ghodbunder: { sky: 'lowcloud', pave: 'blocks', green: 'lawn', brown: 'redmud', homes: 'towers' },
+  weh: { sky: 'monsoon', pave: 'blocks', green: 'lawn', brown: 'redmud', homes: 'towers glass village flats' },
+  bandra: { sky: 'pink', pave: 'paving', green: 'turf', homes: 'flats village towers glass' },
+  coastal: { sky: 'sunday', pave: 'blocks', green: 'lawn', homes: 'towers glass' },
+  nh48: { sky: 'hot', pave: 'cement', green: 'grass', brown: 'dust', top: 'concrete', homes: 'flats village' },
+  konkan: { sky: 'rainclear', pave: 'redmud', green: 'lawn', brown: 'redmud', homes: 'village' },
+  ghat: { sky: 'mist', pave: 'cement', green: 'lawn', rock: 'cliff', brown: 'redmud', homes: 'flats village' },
+  atal: { sky: 'blue', pave: 'panel', green: 'turf', homes: 'towers village' },
+  samruddhi: { sky: 'storm', pave: 'cement', green: 'grass', brown: 'stony', top: 'concrete', homes: 'flats village towers glass' },
+  bkc: { sky: 'night', pave: 'blocks', green: 'lawn', brown: 'cement', homes: 'glass towers' },
+  malabar: { sky: 'dusk', pave: 'flags', green: 'turf', homes: 'towers flats glass' },
   aarey: { sky: 'forest', pave: 'redmud', green: 'lawn', brown: 'redmud', top: 'mud' },
-  oval: { sky: 'sunday', pave: 'flags', green: 'lawn', brown: 'dust' },
-  course: { sky: 'sunday', pave: 'blocks', green: 'lawn', brown: 'dust' },
+  oval: { sky: 'sunday', pave: 'flags', green: 'lawn', brown: 'dust', homes: 'stone towers glass flats' },
+  course: { sky: 'sunday', pave: 'blocks', green: 'lawn', brown: 'dust', homes: 'towers glass' },
 };
 
+/* The old shape builder, except that it can be told to leave things out: once a library building stands on a plot, the recipe's own boxes for it are skipped. */
+class Quiet extends Geo {
+  add(...a) { if (!this.off) super.add(...a); } loft(...a) { if (!this.off) super.loft(...a); } tri(...a) { if (!this.off) super.tri(...a); } quad(...a) { if (!this.off) super.quad(...a); }
+}
 /* One stretch's leftover shapes. Flat pieces laid straight into the world are ground, and go to the ground builder. */
-class Patch extends Geo {
+class Patch extends Quiet {
   constructor(world, s) { super(); this.world = world; this.s = s; }
-  quad(a, b, c, d, col, glow = 0, uv) { const e = this.base.elements; if (!glow && e[0] === 1 && !e[12] && !e[13] && !e[14]) this.world.tile(this.s, a, b, c, d, rgb(col), this.shine); else super.quad(a, b, c, d, col, glow, uv); }
+  quad(a, b, c, d, col, glow = 0, uv) { if (this.off) return; const e = this.base.elements; if (!glow && e[0] === 1 && !e[12] && !e[13] && !e[14]) this.world.tile(this.s, a, b, c, d, rgb(col), this.shine); else super.quad(a, b, c, d, col, glow, uv); }
 }
 /* One stretch's walls and small built things, placed like the old shapes. */
 class Lot extends Kit {
@@ -52,7 +59,7 @@ class Lot extends Kit {
 export class RealRoad extends Stage {
   constructor(track, store, sky) {
     super(); const route = track.route, loop = track.loop, HW = track.half, two = !!route.oncoming; Object.assign(this, { track, route, store, sky, env: ENV[route.id], look: { ...BASE, ...LOOKS[route.id] }, group: new THREE.Group(), blocks: [], own: [], movers: [], herds: [], spots: [], halos: [], sheets: new Map(), flock: new Map(), patches: [], layers: [], posts: [], tunnels: [], tris: 0, dim: 0, HW, MX: HW + MED / 2, L: -HW, R: two ? HW * 3 + MED : HW, start: loop ? 0 : -PRE, stop: loop ? track.len : track.len + POST, end: loop ? track.len : track.len + POST - 30 });
-    const seed = route.id.split('').reduce((a, c) => a * 31 + c.charCodeAt(0), 7); this.r = rng(seed); this.q = rng(seed + 1); for (let s = this.start; s < this.stop; s += BLOCK) this.blocks.push({ s, solid: new Patch(this, s), sign: new Geo(true), lot: new Lot(), pool: new Geo(true), fac: [0, 1, 2, 3].map(() => new Geo(true)) });
+    const seed = route.id.split('').reduce((a, c) => a * 31 + c.charCodeAt(0), 7); this.r = rng(seed); this.q = rng(seed + 1); for (let s = this.start; s < this.stop; s += BLOCK) this.blocks.push({ s, solid: new Patch(this, s), sign: new Quiet(true), lot: new Lot(), pool: new Geo(true), fac: [0, 1, 2, 3].map(() => new Geo(true)) });
     this.trace(); this.lights(); this.surfaces(); this[route.id](); this.furniture(); this.flat = null; this.extras?.[route.id]?.call(this); this.roads(); if (this.env.sea) Stage.prototype.water.call(this); this.bake(); for (const h of this.flock.values()) if (h.at.length) h.done(); Stage.prototype.halos.call(this);
     const b = this.tunnels.flat(); ROADSIDE.uBore.value.set(b[0] ?? 1e7, b[1] ?? -1e7, b[2] ?? 1e7, b[3] ?? -1e7);
   }
@@ -65,7 +72,7 @@ export class RealRoad extends Stage {
     const j = at(k), h = w.h[j], a = x - w.x[j], b = z - w.z[j]; return { s: this.start + j * 5 + a * Math.sin(h) - b * Math.cos(h), x: a * Math.cos(h) + b * Math.sin(h), y: w.y[j] };
   }
   block(s) { const { track: T } = this; return this.blocks[clamp(Math.floor(((T.loop ? ((s % T.len) + T.len) % T.len : s) - this.start) / BLOCK), 0, this.blocks.length - 1)]; }
-  put(s, x, y = 0, turn = 0) { const b = this.block(s), p = this.track.pos(s, x, y); if (this.flat) p.y = y + this.flat(s); for (const g of [b.solid, b.sign, b.lot, b.pool, ...b.fac]) g.at(p, p.h + turn); return b; }
+  put(s, x, y = 0, turn = 0) { const b = this.block(s); b.solid.off = b.sign.off = false; this.hand = x < (this.L + this.R) / 2 ? -1 : 1; const p = this.track.pos(s, x, y); if (this.flat) p.y = y + this.flat(s); for (const g of [b.solid, b.sign, b.lot, b.pool, ...b.fac]) g.at(p, p.h + turn); return b; }
   /* A place relative to whatever the recipe is building just now. */
   putAt(g, x = 0, y = 0, z = 0, turn = 0, size = 1) { return g.base.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(UP, turn), new THREE.Vector3(size, size, size))); }
   every(gap, f, s0 = this.start + 20, s1 = this.end) { for (let s = s0, i = 0; s < s1; s += gap, i++) f(s, i); }
@@ -77,10 +84,10 @@ export class RealRoad extends Stage {
   /* ---------- materials ---------- */
   surfaces() {
     const t = this.store, v = x => ({ value: x }), wet = this.route.wet ? { WET: '' } : {}; this.fog = t.clouds ||= clouds(); this.side = { ...ROADSIDE, tV: v(this.fog) };
-    const left = (o, d = {}) => this.keep(mat(LEFT, { ...this.side, tC: v(t.plasterC), ...o }, { vert: LEFTV, set: { side: THREE.DoubleSide }, defines: d })); this.mats = { ...this.paints(t.prints), solid: left({}), sign: left({ tS: v(null) }, { SIGN: '' }) }; this.mats.body = this.mats.solid; this.wet = wet;
+    const left = (o, d = {}) => this.keep(mat(LEFT, { ...this.side, tC: v(t.plasterC), ...o }, { vert: LEFTV, set: { side: THREE.DoubleSide }, defines: d })); this.mats = { ...this.paints(t.prints), solid: left({}), sign: left({ tS: v(null) }, { SIGN: '' }) }; this.keep(t.boards = boards(this.route)); this.mats.front = this.keep(mat(HOUSE, { tC: v(t.plasterC), tW: v(t.froC), tL: v(t.froL), uTower: v(t.frontTowers), tP: v(t.prints), tS: v(t.boards) }, { vert: HOUSEV, defines: { FRONTS: '' } })); this.mats.body = this.mats.solid; this.wet = wet;
   }
   grounds() {
-    const t = this.store, v = x => ({ value: x }), { look, HW, MX, wet, side } = this, two = { set: { side: THREE.DoubleSide }, vert: LANDV, defines: wet }; if (!this.layers.length) this.layer('cement'); const P = packGround(this.layers, t.ground, t.earth); this.keep(P.c, P.n);
+    const t = this.store, v = x => ({ value: x }), { look, HW, MX, wet, side } = this, two = { set: { side: THREE.DoubleSide }, vert: LANDV, defines: wet }; if (!this.layers.length) this.layer('cement'); if (look.top === 'mud') { this.layer('redmud'); this.layer(look.green); } const P = packGround(this.layers, t.ground, t.earth); this.keep(P.c, P.n);
     const stack = { ...side, tG: v(P.c), tN: v(P.n), uLay: v(P.lay), uMean: v(P.mean) }, rows = this.rows(), ways = { ...side, uRow: v(rows), uRoad: v(new THREE.Vector4(HW, MX * 2, this.route.oncoming ? MX : 1e6, 0)), uLanes: v(this.route.lanes), tA: v(t.asphalt), tW: v(t.wear), uEye: this.eye = v(new THREE.Vector3()), ...carLight };
     Object.assign(this.mats, { land: this.keep(mat(LAND, { ...stack, uDry: v(new THREE.Vector3(...look.dry)) }, two)), wall: this.keep(mat(WALL, stack, two)), steel: this.keep(mat(STEEL, side, { ...two, defines: {} })), tube: this.keep(mat(TUBE, { ...side, tC: v(t.plasterC) }, { ...two, defines: {} })), pond: this.keep(mat(POND, { tN: v(this.ripple()) }, { ...two, defines: {} })), road: look.top === 'mud' ? this.keep(mat(MUD, { ...stack, uRoad: ways.uRoad, uTwo: v(new THREE.Vector2(this.layer('redmud'), this.layer(look.green))) }, { vert: LANDV })) : this.keep(mat(ROADS, ways, { vert: LANDV, defines: { ...wet, ...(look.top === 'concrete' ? { CONCRETE: '' } : {}) } })) });
   }
@@ -129,7 +136,7 @@ export class RealRoad extends Stage {
     const step = o.step || STEP, T = this.track;
     for (let i = 0; i < pts.length - 1; i++) {
       const p = pts[i], q = pts[i + 1], c = p[2]; if (!c) continue; const A = [p[0], p[1], 1, p[3]], B = [q[0], q[1], 1, q[3]], w = Math.abs(q[0] - p[0]), h = Math.abs(q[1] - p[1]);
-      if (Array.isArray(c) && typeof c[0] === 'string') { const a = rgb(c[0]), n = sort(a); this.ribbon('wall', s0, s1, [A, B], { layer: this.look.stone, code: n === 'grey' ? 2 : n === 'red' ? 3 : 1, step }); continue; }
+      if (Array.isArray(c) && typeof c[0] === 'string') { const a = rgb(c[0]), n = sort(a), z = rgb(c[1]); if (Math.max(...a.map((v, j) => Math.abs(v - z[j]))) < 0.12) { const pave = w > 0.8 && w > h ? this.look.pave : this.look.stone; this.ribbon('wall', s0, s1, [A, B], { layer: pave, tint: this.hue(a, pave, 0.25).map(v => 0.6 + v * 0.4), step }); continue; } this.ribbon('wall', s0, s1, [A, B], { layer: this.look.stone, code: n === 'grey' ? 2 : n === 'red' ? 3 : 1, step }); continue; }
       const col = rgb(c), n = sort(col);
       if (this.boring) { this.ribbon('tube', s0, s1, [A, B], { code: h > w * 3 || lum(col) > 0.6 ? 1 : 0, tint: col.map(v => v * 1.1), step: 5, u0: i * 1.3 }); continue; }
       if (o.glow) { const a = {}, b = {}; for (let s = s0; s < s1 - 0.01; s += step) { const g = this.block(s).solid, at = (e, k) => [e.x + Math.cos(e.h) * k[0], k[3] ? k[1] : e.y + k[1], e.z + Math.sin(e.h) * k[0]]; g.base.identity(); T.at(s, a); T.at(Math.min(s1, s + step), b); g.quad(at(a, A), at(a, B), at(b, B), at(b, A), col, o.glow); } continue; }
@@ -139,7 +146,7 @@ export class RealRoad extends Stage {
   }
   /* A kerb stone with a rounded edge, then the pavement. */
   kerb(side, w, col, s0 = this.start, s1 = this.end) {
-    const x = side < 0 ? this.L : this.R, k = side, h = 0.2, { look } = this, code = 2; this.ribbon('wall', s0, s1, [[x, 0, 0.5], [x + k * 0.012, h - 0.05, 0.9], [x + k * 0.06, h, 1], [x + k * 0.34, h, 1]], { layer: look.stone, code }); if (w > 0.5) this.ribbon('wall', s0, s1, [[x + k * 0.34, h, 1], [x + k * w * 0.6, h, 1], [x + k * w, h, 0.8]], { layer: look.pave, tint: this.hue(rgb(col), look.pave, 0.25).map(v => 0.6 + v * 0.4) }); this.ribbon('wall', s0, s1, [[x + k * w, h, 0.8], [x + k * w, -0.06, 0.5]], { layer: look.stone });
+    if (Array.isArray(col)) col = col[0]; const x = side < 0 ? this.L : this.R, k = side, h = 0.2, { look } = this, code = 2; this.ribbon('wall', s0, s1, [[x, 0, 0.5], [x + k * 0.012, h - 0.05, 0.9], [x + k * 0.06, h, 1], [x + k * 0.34, h, 1]], { layer: look.stone, code }); if (w > 0.5) this.ribbon('wall', s0, s1, [[x + k * 0.34, h, 1], [x + k * w * 0.6, h, 1], [x + k * w, h, 0.8]], { layer: look.pave, tint: this.hue(rgb(col), look.pave, 0.25).map(v => 0.6 + v * 0.4) }); this.ribbon('wall', s0, s1, [[x + k * w, h, 0.8], [x + k * w, -0.06, 0.5]], { layer: look.stone });
   }
   median(col, plants = true) {
     const a = this.HW, b = a + MED, h = 0.3, { look, start: s0, end: s1 } = this, edge = (x, k) => [[x, 0, 0.5], [x + k * 0.015, h - 0.05, 0.9], [x + k * 0.06, h, 1], [x + k * 0.24, h, 1], [x + k * 0.25, h - 0.06, 0.6]]; this.ribbon('wall', s0, s1, edge(a, 1), { layer: look.stone, code: 1 }); this.ribbon('wall', s0, s1, edge(b, -1), { layer: look.stone, code: 1 }); this.ribbon('wall', s0, s1, [[a + 0.24, h - 0.05, 0.6], [this.MX, h + 0.02, 1], [b - 0.24, h - 0.05, 0.6]], plants ? { layer: look.brown, tint: [0.6, 0.6, 0.6] } : { layer: look.stone }); if (plants) this.hedge(this.MX, s0 + 2, s1 - 2);
@@ -158,21 +165,47 @@ export class RealRoad extends Stage {
   }
   /* A small thing built here once and repeated. */
   thing(name, make, far, o = {}) { let h = this.flock.get(name); if (!h) { const geo = this.keep(make().build()); this.flock.set(name, h = new Herd(this, this.mats.house, [{ geo, to: far, shadow: true }, ...(o.mirror ? [{ geo, to: o.mirror, mirror: true }] : [])])); } return h; }
+  /* Water down a slope, in two sheets that run at different speeds, with mist at the foot. path: places from the top down. */
+  cascade(path, w) {
+    const F = this.mats.fall ||= this.keep(mat(FALL, { tV: { value: this.fog } }, { set: { transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 } })), n = path.length, r = this.q;
+    for (const [lift, wide, go] of [[0.05, 1, 0], [0.35, 0.72, 7.3]]) { const p = [], m = [], uv = [], ix = []; let run = go; path.forEach(([x, y, z, rx, rz], i) => { const k = w * wide * (0.35 + 0.65 * i / (n - 1)), a = path[Math.max(0, i - 1)], b = path[Math.min(n - 1, i + 1)], t = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], N = [t[1] * rz, t[2] * rx - t[0] * rz, -t[1] * rx], l = Math.hypot(...N) || 1, sg = N[1] < 0 ? -1 : 1; if (i) run += Math.hypot(x - path[i - 1][0], y - path[i - 1][1], z - path[i - 1][2]); for (const e of [-1, -0.33, 0.33, 1]) { const bow = lift + (1 - e * e) * 0.25; p.push(x + e * rx * k + N[0] / l * sg * bow, y + N[1] / l * sg * bow, z + e * rz * k + N[2] / l * sg * bow); m.push(N[0] / l * sg, N[1] / l * sg, N[2] / l * sg); uv.push((e + 1) / 2, run); } if (i) for (let j = 0; j < 3; j++) { const a = i * 4 + j; ix.push(a - 4, a - 3, a + 1, a - 4, a + 1, a); } }); const g = this.keep(new THREE.BufferGeometry()); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(m, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); const M = new THREE.Mesh(g, F); M.renderOrder = 3 + lift; this.group.add(M); }
+    const e = path[n - 1]; (this.spray ||= []).push([e[0], e[1], e[2], w]);
+  }
   tunnel(...a) { this.boring = true; old.tunnel.apply(this, a); this.boring = false; }
   cells(...a) { this.plot = true; old.cells.apply(this, a); this.plot = false; }
   water(...a) { old.water.apply(this, a); }
   /* One wide sheet of ground under everything. */
   plain(col, y = -0.14) { const n = 1500, p = this.track.pos((this.start + this.stop) / 2, 0), c = rgb(col), k = 20; for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) { const x = a => p.x - n + a * 2 * n / k, z = b => p.z - n + b * 2 * n / k; this.patches.push({ s: this.start, q: [[x(i), y, z(j)], [x(i), y, z(j + 1)], [x(i + 1), y, z(j + 1)], [x(i + 1), y, z(j)]], col: c, shine: 0 }); } }
 
-  /* ---------- buildings (walls from the window sheet until each road gets its own) ---------- */
+  /* ---------- buildings ---------- */
+  /* Designs that are here for this road, with their plots: length along the road, depth, height to the roof. */
+  stock(kinds) { const c = this.store.city; return (this.shelf ||= {})[kinds] ||= kinds.split(' ').flatMap(p => Object.keys(c).filter(n => n.startsWith(p) && c[n][0].userData.plan).map(n => [n, ...c[n][0].userData.plan])); }
+  /* Stand the design nearest in size on a plot of d by h metres, its front at x, stretched a little to fit. The recipe's own boxes for it are then left out. */
+  raise(b, kinds, side, { x = 0, y = 0, z = 0, d, h, w, paint, turn = 0, loose = 1.22 } = {}) {
+    const list = this.stock(kinds); if (!list.length) return null; let best, e = 1e9; for (const q of list) { const k = Math.abs(Math.log(q[1] / d)) * 1.2 + Math.abs(Math.log(q[3] / h)) + this.q() * 0.22; if (k < e) { e = k; best = q; } }
+    const fit = (v, a) => clamp(v, 1 / a, a), [n, W, D, H] = best, m = this.putAt(b.solid, x, y, z, (side < 0 ? Math.PI : 0) + turn).scale(new THREE.Vector3(w ? clamp(w / D, 0.8, 1.12) : 1, fit(h / H, loose), fit(d / W, 1.2))); this.home(n, m, paint); b.solid.off = b.sign.off = true; return best;
+  }
+  /* A wall paint from a recipe, a little faded or fresh. */
+  paint(tint) { const q = this.q, k = 0.86 + q() * 0.2, w = (q() - 0.5) * 0.08; return rgb(tint).map((v, i) => clamp(v * k * (1 + w * (1 - i)), 0.02, 1)); }
   walls(k, pts, y0, h, tint, id) { const r = this.q, V = Math.floor(r() * 9) * 6.4; let u = Math.floor(r() * 9) * 12.8; k.kind = 3; k.id = id; const n = pts.length; for (let i = 0; i < n; i++) { const p = pts[i], q = pts[(i + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]), d = l < 3 ? l : Math.max(1, Math.round(l / 3.2)) * 3.2; k.quad([p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y0 + h, q[1]], [p[0], y0 + h, p[1]], tint, [0.7, 0.7, 1, 1], [[u, V], [u + d, V], [u + d, V + h], [u, V + h]]); u += d; } k.kind = 2; }
   tower(b, style, pts, h, tint, y0 = 0) { const k = b.lot, c = rgb(tint).map(v => v * 0.8); let a = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; a += p[0] * q[1] - q[0] * p[1]; } if (a > 0) pts = pts.slice().reverse(); this.walls(k, pts, y0, h, c, [0, 1, 2, 0][style]); const t = [0.2, 0.19, 0.17]; for (let i = 1; i < pts.length - 1; i++) { const q = [pts[0], pts[i], pts[i + 1]].map(p => k.v([p[0], y0 + h, p[1]], [0, 1, 0], 0, 0, t, 1)); k.i.push(q[0], q[1], q[2]); } }
   slab(b, style, w, d, h, tint, o = {}) {
+    if (!this.loud && this.raise(b, style === 3 ? 'sto' : style === 2 ? 'gls' : h < 31 ? 'flat' : 'tow', this.hand, { x: (o.x || 0) - this.hand * w / 2, y: o.y, z: o.z, d, h, w, paint: this.paint(tint) })) return;
     const x = o.x || 0, z = o.z || 0, y = o.y || 0, k = b.lot, r = this.q, c = rgb(tint).map(v => v * 0.75); this.tower(b, style, [[x - w / 2, z - d / 2], [x - w / 2, z + d / 2], [x + w / 2, z + d / 2], [x + w / 2, z - d / 2]], h, tint, y); if (o.bare) return; k.kind = 2; const t = y + h, e = 0.15; for (const [a, b2, c2, d2] of [[x - w / 2 - e, x + w / 2 + e, z - d / 2 - e, z - d / 2 + e], [x - w / 2 - e, x + w / 2 + e, z + d / 2 - e, z + d / 2 + e], [x - w / 2 - e, x - w / 2 + e, z - d / 2, z + d / 2], [x + w / 2 - e, x + w / 2 + e, z - d / 2, z + d / 2]]) k.box(a, b2, t - 0.35, t + 1, c2, d2, c); const q = Math.min(5, w * 0.35); k.box(x + w * 0.18 - q / 2, x + w * 0.18 + q / 2, t, t + 3.2, z - d * 0.1 - q / 2, z - d * 0.1 + q / 2, c.map(v => v * 0.9)); for (let i = 0; i < 2 + r() * 2; i++) { const a = x + (r() - 0.5) * w * 0.7, f = z + (r() - 0.5) * d * 0.7; k.pipe([[a, t, f], [a, t + 1.7, f], [a, t + 1.85, f]], [0.75, 0.75, 0.3], r() < 0.7 ? [0.02, 0.02, 0.022] : [0.05, 0.16, 0.4], 10); }
   }
   deco(b, w, d, h, tint, side) { const c = this.store.city; let best = null, e = 1e9; for (const n of Object.keys(c)) if (n[0] === 'd') { const g = c[n][0].userData.size, k = Math.abs(g[2] - d) + Math.abs(g[1] - h) * 0.2 + this.q() * 5; if (k < e) { e = k; best = n; } } this.home(best, this.putAt(b.solid, -side * w / 2, 0, 0, side < 0 ? Math.PI : 0)); }
-  /* A building from the library, drawn in full close by. */
-  home(name, m) { const g = this.store.city[name]; let h = this.flock.get(name); if (!h) this.flock.set(name, h = new Herd(this, this.mats.house, [{ geo: g[0], to: 170, shadow: true }, { geo: g[1], to: 1500 }, { geo: g[1], to: 110, mirror: true }])); h.add(m); }
+  /* A building from the library, drawn in full close by. paint: this copy's own wall colour. */
+  home(name, m, paint) {
+    const g = this.store.city[name], own = !!g[0].userData.plan; let h = this.flock.get(name); if (!h) { const [a, b] = !own ? [170, 1500] : /^tow|^gls/.test(name) ? [150, g[2] ? 520 : 3200] : /^hou|^hut|^shed|^bun/.test(name) ? [120, 1000] : [125, 1500]; this.flock.set(name, h = new Herd(this, own ? this.mats.front : this.mats.house, [{ geo: g[0], to: a, shadow: true }, { geo: g[1], to: b }, ...(g[2] ? [{ geo: g[2], to: 3200 }] : []), { geo: g[1], to: 110, mirror: true }])); } h.add(m, paint);
+  }
+  flats(side, s, d, back, h, o = {}) { const w = o.w || 14, b = this.put(s + d / 2, this.out(side, back + w / 2), o.y || 0); return this.raise(b, o.style === 2 ? 'gls' : 'flat', side, { x: -side * w / 2, d, h, w, paint: this.paint(o.tint || this.some(WALLS)) }) ? b : old.flats.call(this, side, s, d, back, h, o); }
+  /* Tiled village house, turned a little. */
+  house(s, x, side) { const r = this.r, w = 7 + r() * 3, d = 8 + r() * 5, b = this.put(s, x, -0.3); if (!this.raise(b, 'house', side, { x: -side * w / 2, d, h: r() < 0.25 ? 6.7 : 3.6, paint: this.paint(this.some(LIME)), turn: (r() - 0.5) * 0.5, loose: 1.06 })) old.house.call(this, s, x, side); }
+  hut(s, x, side) { const list = this.stock('hut'); if (!list.length) return old.hut.call(this, s, x, side); const [n, W] = this.some(list), k = 0.92 + this.q() * 0.16, b = this.put(s, x - side * 3); this.home(n, this.putAt(b.solid, 0, 0, 0, side < 0 ? Math.PI : 0).scale(new THREE.Vector3(1, 0.95 + this.q() * 0.1, k)), this.paint(this.some(BRIGHT))); return W * k + 0.25; }
+  /* The big single buildings draw their own walls until they get models. */
+  hotel(b) { this.loud = true; old.hotel.call(this, b); this.loud = false; }
+  csmt(b) { this.loud = true; old.csmt.call(this, b); this.loud = false; }
+  domedHall(b) { this.loud = true; old.domedHall.call(this, b); this.loud = false; }
 
   /* ---------- trees, people, street things ---------- */
   grow(kind, k, m) { const to = kind === 'palm' ? [40, 130, 900] : [45, 150, 900]; this.many(`${kind}${k}`, to, { long: true, mirror: 60 }).add(m); this.many(`${kind}${k}leaf`, to, { long: true, mirror: 60, mat: this.mats.leaf, cut: this.mats.cut }).add(m); }

@@ -31,10 +31,10 @@ export const SKIES = {
   lowcloud: { sun: [28, 44], sunC: [0.45, 0.44, 0.42], disc: [0, 0, 0, 0], fog: [0.0022, 1, 0.98, 0], soft: 3, film: { exp: 1.25 } },
   monsoon: { sun: [20, 48], sunC: [0.2, 0.2, 0.2], gain: 0.7, disc: [0, 0, 0, 0], fog: [0.003, 0.95, 0.98, 0], lit: 0.7, soft: 3, film: { exp: 1.2, glow: 0.08 } },
   mist: { sun: [30, 46], sunC: [0.25, 0.25, 0.24], gain: 0.85, disc: [0, 0, 0, 0], fog: [0.0048, 1, 1, 0], lit: 0.4, soft: 3, film: { exp: 1.2, glow: 0.07 } },
-  pink: { sun: [-72, 4], sunC: [3.0, 1.2, 0.5], gain: 0.8, disc: [26, 12, 5, 1], fog: [0.0013, 0.95, 0.95, 0], lit: 0.8, soft: 2.4, film: { exp: 0.85, glow: 0.08 } },
-  dusk: { sun: [-62, 3.4], sunC: [0.8, 0.2, 0.05], gain: 0.45, disc: [0, 0, 0, 0], fog: [0.0012, 0.95, 0.95, 0], lit: 1, soft: 2.6, beam: 0.9, film: { exp: 1.0, glow: 0.09 } },
-  blue: { sun: [-128, 20], sunC: [0, 0, 0], gain: 0.35, disc: [0, 0, 0, 0], fog: [0.001, 0.9, 0.94, 0], lit: 1, cool: true, beam: 1, film: { exp: 1.0, glow: 0.09 } },
-  night: { sun: [20, 40], sunC: [0, 0, 0], gain: 0.12, disc: [0, 0, 0, 0], fog: [0.0012, 0.9, 0.94, 0], lit: 1, cool: true, beam: 1.2, film: { exp: 1.2, glow: 0.1 } },
+  pink: { sun: [-72, 4], sunC: [3.0, 1.35, 0.6], gain: 0.8, calm: 0.35, disc: [26, 12, 5, 1], fog: [0.0013, 0.95, 0.95, 0], lit: 0.8, soft: 2.4, film: { exp: 0.85, glow: 0.08 } },
+  dusk: { sun: [-62, 3.4], sunC: [0.7, 0.24, 0.08], gain: 0.45, calm: 0.6, disc: [0, 0, 0, 0], fog: [0.0012, 0.95, 0.95, 0], lit: 1, soft: 2.6, beam: 0.9, film: { exp: 1.0, glow: 0.09 } },
+  blue: { sun: [-128, 20], sunC: [0, 0, 0], gain: 0.35, calm: 0.45, disc: [0, 0, 0, 0], fog: [0.001, 0.9, 0.94, 0], lit: 1, cool: true, beam: 1, film: { exp: 1.0, glow: 0.09 } },
+  night: { sun: [20, 40], sunC: [0, 0, 0], gain: 0.12, calm: 0.4, disc: [0, 0, 0, 0], fog: [0.0012, 0.9, 0.94, 0], lit: 1, cool: true, beam: 1.2, film: { exp: 1.2, glow: 0.1 } },
 };
 for (const s of Object.values(SKIES)) { const d = { gain: 1, vivid: 0.12, fill: 1, floor: 1, lit: 0, soft: 1 }; for (const k in d) s[k] ??= d[k]; s.lamp ??= (s.cool ? [0.44, 0.45, 0.46] : [0.55, 0.34, 0.16]); if (s.cool) s.hue ??= [0.93, 0.97, 1]; s.film = { glow: 0.05, tone: [1.0, 1.36, 1.2, 0.01], ...s.film }; }
 
@@ -42,6 +42,10 @@ for (const s of Object.values(SKIES)) { const d = { gain: 1, vivid: 0.12, fill: 
 const skies = {}, here = {}, skyOf = name => skies[name] ||= Promise.all([json(`${name}.json`), pic(`${name}.webp`), pic(`${name}-k.png`)]).then(([info, base, k]) => here[name] = { info, base, k, set: SKIES[name], name }).catch(e => { skies[name] = null; throw e; });
 /* Ground photos for every road but Marine Drive, about 0.8 MB, fetched together. */
 let soil = null; const still = f => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(f)); i.src = at(f); }), grounds = () => soil ||= json('earth.json').then(async earth => { const names = Object.keys(earth), pics = await Promise.all(names.map(n => still(`g-${n}.webp`))); store.ground = Object.fromEntries(names.map((n, i) => [n, pics[i]])); store.ground.sand = store.sandC.image; earth.sand = { mean: [0.226, 0.172, 0.108], size: 2.5 }; store.earth = earth; }).catch(e => { soil = null; throw e; });
+
+/* Buildings come in families, fetched when a road first needs them, with one sheet of windows and shops for all. */
+const stood = {}, have = {}, family = name => stood[name] ||= bytes(`h-${name}.bin`).then(b => { Object.assign(store.city, readCity(b)); have[name] = true; }).catch(e => { stood[name] = null; throw e; });
+let front = null; const fronts = () => front ||= Promise.all([pic('fro-c.webp', { sharp: 4, colour: true, clamp: true }), pic('fro-l.webp', { sharp: 4, clamp: true }), json('fronts.json')]).then(([c, l, spots]) => { store.froC = c; store.froL = l; store.frontTowers = [0, 1, 2].map(i => new THREE.Vector4(...spots[`tower${i}`].slice(0, 4))); }).catch(e => { front = null; throw e; }), homesOf = route => LOOKS[route.id]?.homes?.split(' ') || [];
 
 /* Traffic comes one file per kind of vehicle, fetched when a road first needs it. Town buses share a body; the police drive the SUV. */
 const got = {}, traffic = {};
@@ -76,9 +80,9 @@ export class RealView extends View {
   get real() { return this.world instanceof Stage; }
   skyFor(route) { return route.id === 'marine' ? this.marine : LOOKS[route.id]?.sky; }
   /* Is everything here to build this road in the new look? If not, it is drawn the old way. */
-  can(route) { return !this.plain && !!here[this.skyFor(route)] && (route.id === 'marine' || !!store.ground); }
+  can(route) { return !this.plain && !!here[this.skyFor(route)] && (route.id === 'marine' || !!store.ground && !!store.froC && homesOf(route).every(n => have[n])); }
   /* Fetch what a road and a vehicle still need. */
-  async ready(route, ...specs) { if (this.plain) return; await Promise.all([skyOf(this.skyFor(route)), route.id === 'marine' ? 0 : grounds(), cars(Object.keys(route.mix)), ...specs.map(s => fileOf(s)).filter(Boolean).map(n => model(n))]); this.fleet.add(traffic); }
+  async ready(route, ...specs) { if (this.plain) return; await Promise.all([skyOf(this.skyFor(route)), ...(route.id === 'marine' ? [] : [grounds(), fronts(), ...homesOf(route).map(family)]), cars(Object.keys(route.mix)), ...specs.map(s => fileOf(s)).filter(Boolean).map(n => model(n))]); this.fleet.add(traffic); }
   wear(name) { if (store.name === name) return; Object.assign(store, here[name]); this.sky.dispose(); this.sky = new Sky({ base: store.base, k: store.k }, store.info, store.set); this.sky.use(this.renderer); }
   makeWorld(track) {
     const r = track.route; this.sky.dome.removeFromParent(); if (!this.can(r)) return super.makeWorld(track); this.wear(this.skyFor(r)); if (store.printed !== r.id) { store.prints?.dispose(); store.prints = prints(r); store.printed = r.id; } return r.id === 'marine' ? new RealWorld(track, store, this.sky) : new RealRoad(track, store, this.sky);
