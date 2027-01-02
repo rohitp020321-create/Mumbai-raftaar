@@ -1,7 +1,7 @@
 /* Race rules: player physics, rivals, traffic, police, hits, near misses, finish order.
    No rendering in here, so test/balance.mjs can run whole races in Node. */
 import { LANE } from './track.js';
-import { RIVALS } from './data.js';
+import { RIVALS, CAR_RIVALS } from './data.js';
 
 export const KINDS = {
   taxi: { l: 4.0, w: 1.6, v: [11, 16] }, hatch: { l: 3.7, w: 1.65, v: [12, 18] },
@@ -35,17 +35,28 @@ export function rng(seed) {
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const toward = (v, to, by) => (v < to ? Math.min(to, v + by) : Math.max(to, v - by));
 
+/* Ways to race that only cars have. slide: Brake with the wheel turned throws the car into a drift.
+   clear: no traffic. thin: how much lighter the traffic is. */
+export const STYLES = { chase: { thin: 2.9 }, drift: { slide: true, clear: true }, laps: { slide: true, clear: true } };
+/* Drifting: the push of a bend is cut to this while you slide, v is the least speed, hold the seconds to link two drifts. */
+export const DRIFT = { push: 0.4, v: 13, hold: 2.2, most: 5 };
+/* Police chase. Three knocks, from a crash or from the police ramming you, and it is over. Shaking off a police car mends one. gap: metres between road blocks, rest: seconds between police cars, long: the furthest you have to run. */
+export const RUN = { hp: 3, gap: 520, rest: 7, first: 4, long: 3400, pay: 200, dodge: 50 };
+
 export class Race {
   /* from, to: the part of the road that is ridden. A normal race is the whole road.
      endless: one stretch of an Endless Ride. at: metres ridden before it. x, v, boost, heat: how you came off the last one.
      There you have one life: a crash or the police end it, and the far end is not a finish but the way to the next road. */
-  constructor(track, bike, seed = Date.now(), { police = true, rivals = RIVALS, from = 0, to = track.len, endless = null } = {}) {
+  constructor(track, bike, seed = Date.now(), { police = true, rivals = bike.car ? CAR_RIVALS : RIVALS, from = 0, to = track.len * (track.route.laps || 1), endless = null, style = '' } = {}) {
+    this.style = style; const how = this.how = STYLES[style] || {}; if (style === 'chase') { rivals = []; to = Math.min(to, RUN.long); }
     this.track = track; this.route = track.route; this.bike = bike;
     /* The road draws from its own stream, and each car from its own again, so the same seed puts the same
        cars on the road however you ride. Challenges depend on this. */
     this.seed = seed >>> 0; this.rand = rng(seed); this.road = rng(this.seed ^ 0x5bd1e995); this.slots = 0;
     this.police = police; this.heat = 0; this.slow = 0; this.cop = null; this.chases = 0; this.cops = 0; this.trail = [];
-    this.edge = track.half - 0.45; this.from = from; this.to = to; this.endless = endless; this.over = '';
+    /* Everyone in a race drives the same sort of thing, so they share a size. Cars need more room, so they get lighter traffic. */
+    const car = this.car = !!bike.car; this.L = bike.l || BIKE_L; this.W = bike.w || BIKE_W; this.thin = how.thin || (car ? 1.55 : 1);
+    this.edge = car ? track.half - 0.1 - this.W / 2 : track.half - 0.45; this.from = from; this.to = to; this.endless = endless; this.over = '';
     this.time = 0; this.phase = 'countdown'; this.count = 3.4;
     this.events = []; this.coins = 0; this.nears = 0; this.combo = 0; this.comboT = 0; this.crashes = 0;
     this.finished = [];
@@ -59,14 +70,16 @@ export class Race {
     };
     const spread = [0.05, 0.015, -0.02, -0.06, -0.1];
     this.rivals = rivals.map((r, i) => ({
-      ...r, index: i, s: from + 5 + (4 - i) * 4.2, x: i % 2 ? 1.6 : -1.6, v: 0, vx: 0,
-      top: Math.max(R.pace, bike.top * 0.86) * (1 + spread[i]), tx: i % 2 ? 1.6 : -1.6, think: this.rand() * 0.3, wob: this.rand() * 9,
+      ...r, index: i, s: from + (car ? 7 + (4 - i) * 6 : 5 + (4 - i) * 4.2), x: i % 2 ? 1.6 : -1.6, v: 0, vx: 0,
+      top: Math.max(R.pace, bike.top * (how.slide ? 0.93 : 0.86)) * (1 + spread[i]), tx: i % 2 ? 1.6 : -1.6, think: this.rand() * 0.3, wob: this.rand() * 9,
     }));
     this.player.x = 0;
     if (endless) { const p = this.player; p.x = clamp(endless.x || 0, -this.edge, this.edge); p.boost = endless.boost ?? p.boost; this.heat = endless.heat || 0; if (endless.v) { p.v = endless.v; this.phase = 'race'; } }
 
+    this.hp = RUN.hp; this.lull = RUN.first; this.dodged = 0; this.blockAt = from + 380;
+    this.slide = { on: false, a: 0, pts: 0, n: 0, link: 0, total: 0, best: 0, score: 0 };
     this.traffic = [];
-    this.nextSpawn = from + (endless?.v ? 160 : 95);
+    this.nextSpawn = how.clear ? Infinity : from + (endless?.v ? 160 : 95);
     this.bag = Object.entries(R.mix).flatMap(([k, n]) => Array(n).fill(k));
     this.fillTraffic();
     this.layItems();
@@ -95,7 +108,7 @@ export class Race {
   }
 
   /* Average metres from one car to the next, for a car due at s. */
-  spacing(s) { return this.endless ? room(this.endless.at + s - this.from) / this.route.lanes : this.route.gap; }
+  spacing(s) { return (this.endless ? room(this.endless.at + s - this.from) / this.route.lanes : this.route.gap) * this.thin; }
   /* Metres ridden, over every road so far. */
   get ridden() { return (this.endless?.at || 0) + clamp(this.player.s, this.from, this.to) - this.from; }
   /* The next car due on this road. Always the same number of draws, whether or not it is used. */
@@ -147,7 +160,7 @@ export class Race {
     p.slip = Math.max(0, p.slip - dt);
     if (p.crash > 0) {
       p.v = Math.max(0, p.v - 26 * dt); p.vx *= 0.94; p.s += p.v * dt;
-      p.boosting = false; p.crash -= dt;
+      p.boosting = false; p.crash -= dt; this.slide.a *= 0.9;
       if (p.crash <= 0) { if (this.over) p.crash = 0.001; else this.respawn(); }
       return;
     }
@@ -157,21 +170,23 @@ export class Race {
     p.boosting = !auto && !!input.boost && p.boost > 0 && !p.braking && p.v > 5;
     p.boost = clamp(p.boost + (p.boosting ? -0.3 : 0.022) * dt, 0, 1);
 
-    const top = (auto ? 0.6 : 1) * b.top * (p.boosting ? 1.22 : 1), acc = b.acc * (p.boosting ? 1.9 : 1);
-    if (p.braking) p.v = Math.max(0, p.v - 17 * dt);
+    const sl = this.slide, sliding = !!this.how.slide && !auto && this.drift(dt, steer), soft = this.route.rough && !b.tough ? 0.84 : 1;
+    const top = (auto ? 0.6 : 1) * b.top * (soft < 1 ? 0.94 : 1) * (p.boosting ? 1.22 : 1), acc = b.acc * (p.boosting ? 1.9 : 1);
+    if (sliding) p.v = Math.max(DRIFT.v, p.v - 3.4 * Math.abs(sl.a) * dt);
+    else if (p.braking) p.v = Math.max(0, p.v - 17 * dt);
     else if (p.v > top) p.v = Math.max(top, p.v - 7 * dt);
     else p.v = Math.min(top, p.v + acc * (1 - (p.v / top) ** 2 * 0.93) * dt);
 
     const k = this.track.at(p.s).k;
-    const reach = 8.6 * b.grip * Math.min(1, p.v / 11) * (p.slip > 0 ? 0.45 : 1);
+    const reach = 8.6 * b.grip * soft * Math.min(1, p.v / 11) * (p.slip > 0 ? 0.45 : 1);
     p.vx += (steer * reach - p.vx) * Math.min(1, dt * (p.slip > 0 ? 3 : 8.5));
-    const drift = k * p.v * p.v * (this.route.wet ? 0.27 : 0.22) / b.grip;
+    const drift = k * p.v * p.v * (this.route.wet ? 0.27 : 0.22) / (b.grip * soft) * (sliding ? DRIFT.push : 1);
     p.x += (p.vx - drift) * dt;
     p.s += p.v * dt;
     if (!auto) { if (p.v > this.tally.top) this.tally.top = p.v; if (p.boosting) this.tally.boost += dt; }
 
     if (Math.abs(p.x) > this.edge) {
-      const side = Math.sign(p.x);
+      const side = Math.sign(p.x); if (sl.pts && p.v > 14) { this.emit('spill'); sl.pts = sl.n = sl.link = 0; }
       p.x = side * this.edge;
       if (p.vx * side > 0) p.vx = 0;
       if (p.v > 14) {
@@ -181,6 +196,22 @@ export class Race {
       }
     }
   }
+
+  /* Hold Brake and steer: the tail steps out. Points come only from sliding into a real bend, and they also refill the boost. */
+  drift(dt, steer) {
+    const p = this.player, d = this.slide, k = this.track.at(p.s).k;
+    if (p.braking && p.v > DRIFT.v && !p.slip && (d.on || Math.abs(steer) > 0.25)) {
+      if (!d.on) { d.on = true; d.way = Math.sign(steer); d.n = Math.min(DRIFT.most, d.n + 1); }
+      if (steer && Math.sign(steer) !== d.way) d.way = Math.sign(steer);
+      d.a += (d.way * 0.75 - d.a) * Math.min(1, dt * 4.5);
+      const bend = k * d.way > 0 ? Math.min(1, Math.abs(k) * 110) : 0, got = bend > 0.15 ? dt * 190 * bend * Math.abs(d.a) * p.v / 38 * d.n : 0;
+      d.pts += got; if (got) p.boost = Math.min(1, p.boost + 0.16 * dt); d.link = DRIFT.hold; return true;
+    }
+    d.on = false; d.a += -d.a * Math.min(1, dt * 5);
+    if (d.link > 0 && (d.link -= dt) <= 0) this.bankDrift();
+    return false;
+  }
+  bankDrift() { const d = this.slide, n = Math.round(d.pts); d.pts = d.n = d.link = 0; if (n < 40) return; d.score += n; d.best = Math.max(d.best, n); const c = Math.round(n / 50) * 5; this.coins += c; this.emit('drift', { pts: n, coins: c }); }
 
   respawn() {
     const p = this.player;
@@ -199,10 +230,11 @@ export class Race {
     const p = this.player;
     if (p.crash > 0 || p.safe > 0) return;
     p.crash = 1.5; p.shake = 1; p.v *= 0.55; this.crashes++; this.combo = 0; this.wild(CHASE.crash);
+    this.slide.pts = this.slide.n = this.slide.link = 0;
     this.emit('crash', { why });
-    if (this.endless) this.end(why);
+    if (this.endless || (this.style === 'chase' && --this.hp <= 0)) this.end(why);
   }
-  /* Endless Ride: that was your one life. */
+  /* Endless Ride or a police chase: that was your last chance. */
   end(why) { this.over = why; this.player.doneAt = this.time; if (this.cop && !this.cop.done) this.cop.done = 0.001; this.emit('over', { why }); }
 
   /* Pick the clearest line ahead. Used by rivals and by the test bot. */
@@ -213,7 +245,7 @@ export class Race {
       let cost = Math.abs(x - me.x) * 0.55 + Math.abs(x) * 0.08;
       const lo = Math.min(x, me.x), hi = Math.max(x, me.x);
       for (const t of this.traffic) {
-        const gap = t.s - me.s, reach = (t.l + BIKE_L) / 2, side = (t.w + BIKE_W) / 2;
+        const gap = t.s - me.s, reach = (t.l + this.L) / 2, side = (t.w + this.W) / 2;
         if (gap < -reach || gap > look + reach) continue;
         const room = Math.max(0, gap - reach), clear = Math.abs(x - t.x) - side, shut = Math.max(0, me.v - t.v);
         if (clear < 0.1) cost += 22 * (1.15 - room / look); else if (clear < 0.45) cost += 2;
@@ -224,7 +256,7 @@ export class Race {
       for (const it of this.items) {
         if (it.s < me.s || it.type === 'coin' || it.type === 'vada') continue;
         if (it.s > me.s + look) break;
-        if (Math.abs(x - it.x) < it.r + 0.5) cost += 6;
+        if (Math.abs(x - it.x) < it.r + (this.car ? this.W / 2 + 0.15 : 0.5)) cost += 6;
       }
       if (cost < low) { low = cost; best = x; }
     }
@@ -235,18 +267,21 @@ export class Race {
     const p = this.player;
     for (const r of this.rivals) {
       const lead = r.s - p.s;
+      const bend = this.how.slide ? Math.sqrt((7.4 + r.index * -0.25) / (0.22 * Math.max(0.0005, Math.abs(this.track.at(r.s + r.v * 0.4).k)))) : Infinity;
       const ease = r.doneAt ? 0.7 : 1 - clamp((lead - 25) / 420, -0.1, 0.11) + Math.sin(this.time * 0.5 + r.wob) * 0.012;
-      const top = r.top * ease;
+      const top = Math.min(bend, r.top * ease);
       r.v = r.v < top ? Math.min(top, r.v + 9.2 * (1 - (r.v / top) ** 2 * 0.9) * dt) : Math.max(top, r.v - 9 * dt);
       if ((r.think -= dt) <= 0) { r.think = 0.18 + this.rand() * 0.12; r.tx = this.bestLine(r, Math.max(16, r.v * 1.7)); }
       this.weave(r, dt);
     }
     for (let i = 0; i < this.rivals.length; i++) for (let j = i + 1; j < this.rivals.length; j++) {
       const a = this.rivals[i], b = this.rivals[j];
-      if (Math.abs(a.s - b.s) < 1.9 && Math.abs(a.x - b.x) < 0.85) {
+      if (Math.abs(a.s - b.s) < (this.car ? this.L : 1.9) && Math.abs(a.x - b.x) < (this.car ? this.W + 0.1 : 0.85)) {
         const d = Math.sign(a.x - b.x || 1) * dt * 2.4; a.x += d; b.x -= d;
+        if (this.car) { const back = a.s < b.s ? a : b, front = back === a ? b : a; if (Math.abs(a.x - b.x) < this.W * 0.7) back.v = Math.min(back.v, front.v * 0.97); }
       }
     }
+    if (this.car) for (const r of this.rivals) r.x = clamp(r.x, -this.edge, this.edge);
   }
 
   /* Move a rival or the police towards r.tx, held up by whatever is in the way. */
@@ -256,7 +291,7 @@ export class Race {
     r.x = clamp(r.x + r.vx * dt, -this.edge, this.edge);
     r.s += r.v * dt;
     for (const t of this.traffic) {
-      const gap = t.s - r.s, reach = (t.l + BIKE_L) / 2, side = (t.w + BIKE_W) / 2;
+      const gap = t.s - r.s, reach = (t.l + this.L) / 2, side = (t.w + this.W) / 2;
       if (Math.abs(r.x - t.x) > side) continue;
       if (gap > 0 && gap < reach + Math.max(0, r.v - t.v) * 0.35) r.v = Math.max(t.v, r.v - 34 * dt);
       if (Math.abs(gap) < reach) {
@@ -273,8 +308,23 @@ export class Race {
     if (was < 0.6 && this.heat >= 0.6 && this.heat < 0.95) this.emit('watched');
   }
 
+  /* Cars parked across the road, with one lane left open. */
+  block() {
+    const s = this.blockAt, n = this.route.lanes, open = (this.rand() * n) | 0, T = this.track, e = T.half - 0.3, L = T.laneX(open) - LANE / 2, R = L + LANE; this.blockAt += RUN.gap * (0.8 + this.rand() * 0.5); if (s > this.to - 220) { this.blockAt = Infinity; return; }
+    for (const [a, b] of [[-e, L], [R, e]]) { const w = b - a, k = Math.ceil(w / 5); if (w < 1) continue;
+      for (let i = 0; i < k; i++) this.traffic.push({ kind: 'police', block: true, l: 1.9, w: Math.min(4.3, w / k), s: s + i * 1.2, x: a + w * (i + 0.5) / k, lane: -1, want: 0, v: 0, turn: 0, wait: 1e9, tint: 0, passed: false, id: `b${s | 0}.${a | 0}.${i}`, rand: () => 1 }); }
+    /* nothing may be standing in the gap */
+    this.traffic = this.traffic.filter(t => t.block || Math.abs(t.s - s) > 40); this.gate = { s, x: (L + R) / 2 };
+  }
+  chaseOn(dt) {
+    const p = this.player; if (this.phase !== 'race' || this.over) return;
+    if (!this.gate && this.blockAt - p.s < 430) this.block();
+    if (this.gate && p.s > this.gate.s + 3) { if (!p.crash) { this.dodged++; this.coins += RUN.dodge; this.emit('dodged', { coins: RUN.dodge }); } this.gate = null; }
+    if (!this.cop && !p.crash && (this.lull -= dt) <= 0 && p.s < this.to - 260) this.heat = 1;
+  }
+
   moveCop(dt) {
-    const p = this.player, c = this.cop;
+    const p = this.player, c = this.cop, run = this.style === 'chase'; if (run) this.chaseOn(dt);
     if (!c) {
       this.heat -= Math.sign(this.heat) * CHASE.cool * dt;
       if (this.endless) {
@@ -282,7 +332,7 @@ export class Race {
         if (was < CRAWL.warn && this.slow >= CRAWL.warn) this.emit('slow');
         if (this.slow >= CRAWL.come) this.heat = 1;
       }
-      if (this.heat < 0.95 || this.phase !== 'race' || p.crash > 0 || p.safe > 0 || p.s < this.from + (this.endless ? 150 : 350) || p.s > this.to - (this.endless ? 500 : 850)) return;
+      if (this.heat < 0.95 || this.phase !== 'race' || p.crash > 0 || p.safe > 0 || p.s < this.from + (run ? 60 : this.endless ? 150 : 350) || p.s > this.to - (run ? 260 : this.endless ? 500 : 850)) return;
       this.cop = { s: p.s - 42, x: p.x, v: p.v + 3, vx: 0, tx: p.x, think: 0, left: CHASE.last, grab: 0, done: 0 };
       this.slow = 0; this.chases++; this.emit('chase'); return;
     }
@@ -292,27 +342,31 @@ export class Race {
       if (c.done > 5) this.cop = null;
       return;
     }
-    let top = gap < 7 ? Math.max(stopped ? 0 : 4, p.v + (gap - 0.4) * 1.6) : this.bike.top * (gap > 60 ? 1.17 : 1.07);
+    let top = gap < 7 ? Math.max(stopped ? 0 : 4, p.v + (gap - 0.4) * 1.6) : this.bike.top * (run ? (gap > 60 ? 1.14 : 1.03) + Math.min(0.05, this.chases * 0.008) : gap > 60 ? 1.17 : 1.07);
     if (stopped) top = Math.min(top, p.v + Math.sqrt(32 * Math.max(0, gap))); /* pull up beside you, not past you */
     c.v = toward(c.v, top, (c.v < top ? 11 : 20) * dt);
-    if ((c.think -= dt) <= 0) { c.think = 0.2; c.tx = gap < 9 ? p.x + (p.x > 0 ? -1.15 : 1.15) : this.bestLine(c, Math.max(16, c.v * 1.7)); }
+    if ((c.think -= dt) <= 0) { c.think = 0.2; c.tx = gap < 9 ? p.x + (p.x > 0 ? -1 : 1) * (this.car ? this.W + 0.25 : 1.15) : this.bestLine(c, Math.max(16, c.v * 1.7)); }
     this.weave(c, dt);
-    const near = (Math.abs(p.s - c.s) < 3.4 && Math.abs(p.x - c.x) < 2.3) || (stopped && gap < 3.4);
+    const near = (Math.abs(p.s - c.s) < (this.car ? 5.4 : 3.4) && Math.abs(p.x - c.x) < (this.car ? 2.8 : 2.3)) || (stopped && gap < 3.4);
     c.grab = near ? c.grab + dt : Math.max(0, c.grab - dt * 0.6); c.left -= dt;
     if (c.grab > CHASE.grab) {
-      if (this.endless) { p.v *= 0.55; this.phase = 'finish'; this.endChase('caught'); this.end('police'); return; }
+      if (run && this.hp > 1) { this.hp--; p.v *= 0.75; p.shake = 1; this.lull = RUN.rest; this.endChase('rammed'); return; }
+      if (run) this.hp = 0;
+      if (this.endless || run) { p.v *= 0.55; this.phase = 'finish'; this.endChase('caught'); this.end('police'); return; }
       const fine = Math.min(CHASE.fine, this.coins);
       this.coins -= fine; this.cops -= fine; this.combo = 0; p.v *= 0.55; p.shake = Math.max(p.shake, 0.5);
       this.endChase('challan', { fine });
     } else if (c.left <= 0 && gap < 0) this.endChase('lost'); /* they rode past you: that is not getting away */
     else if (c.left <= 0 || p.s - c.s > 125 || this.phase !== 'race') this.shaken();
   }
-  shaken() { this.coins += CHASE.reward; this.cops += CHASE.reward; this.tally.shaken++; this.endChase('shaken', { coins: CHASE.reward }); }
-  endChase(how, data) { this.cop.done = 0.001; this.heat = -0.3; this.emit(how, data); }
+  shaken() { if (this.style === 'chase') { this.coins += RUN.pay; this.cops += RUN.pay; this.tally.shaken++; this.lull = RUN.rest; this.hp = Math.min(RUN.hp, this.hp + 1); this.endChase('shaken', { coins: RUN.pay }); return; }
+    this.coins += CHASE.reward; this.cops += CHASE.reward; this.tally.shaken++; this.endChase('shaken', { coins: CHASE.reward }); }
+  endChase(how, data) { this.cop.done = 0.001; this.heat = -0.3; if (this.lull <= 0) this.lull = RUN.rest * 0.6; this.emit(how, data); }
 
   moveTraffic(dt) {
     const T = this.traffic, p = this.player;
     for (const t of T) {
+      if (t.block) continue;
       let want = t.want;
       for (const o of T) {
         if (o === t || o.s <= t.s || Math.abs(o.x - t.x) > (o.w + t.w) / 2) continue;
@@ -343,10 +397,10 @@ export class Race {
     const p = this.player;
     if (p.crash > 0) return;
     for (const t of this.traffic) {
-      const ds = t.s - p.s, reach = (t.l + BIKE_L) / 2, side = (t.w + BIKE_W) / 2, dx = p.x - t.x;
+      const ds = t.s - p.s, reach = (t.l + this.L) / 2, side = (t.w + this.W) / 2, dx = p.x - t.x;
       const clear = Math.abs(dx) - side;
       if (!t.passed && ds < 0) {
-        t.passed = true;
+        t.passed = true; if (t.block) continue;
         if (clear > 0 && clear < 0.85 && p.v - t.v > 7) {
           this.nears++; this.combo++; this.comboT = 3; this.wild(CHASE.near);
           if (t.l > 6) this.tally.big++; if (this.combo > this.tally.combo) this.tally.combo = this.combo;
@@ -376,6 +430,14 @@ export class Race {
     const p = this.player;
     if (p.crash > 0) return;
     for (const r of this.rivals) {
+      if (this.car) { /* nose to tail you are held up, door to door you shove each other apart */
+        const ds = r.s - p.s, dx = p.x - r.x; if (Math.abs(ds) >= this.L || Math.abs(dx) >= this.W) continue;
+        const end = this.L - Math.abs(ds), side = this.W - Math.abs(dx), away = Math.sign(dx || 1);
+        if (end < 1.2 && side > 0.25) { if (ds > 0) { const v = p.v; p.s = r.s - this.L; p.v = Math.min(v, r.v * 0.96); r.v += Math.max(0, v - r.v) * 0.5; } else { r.s = p.s - this.L; r.v = Math.min(r.v, p.v * 0.96); } }
+        else { p.x = clamp(p.x + away * side / 2, -this.edge, this.edge); r.x = clamp(r.x - away * side / 2, -this.edge, this.edge); p.vx += away * 1.4; r.vx -= away * 1.4; }
+        if (!r.nudge || this.time - r.nudge > 0.5) { r.nudge = this.time; this.emit('bump'); p.shake = Math.max(p.shake, 0.3); }
+        continue;
+      }
       if (Math.abs(r.s - p.s) < 1.8 && Math.abs(r.x - p.x) < 0.75) {
         const away = Math.sign(p.x - r.x || 1);
         p.vx += away * 2.2; r.vx -= away * 2.2; p.x += away * 0.05; r.x -= away * 0.05;
@@ -391,7 +453,7 @@ export class Race {
     for (let i = this.itemAt; i < this.items.length; i++) {
       const it = this.items[i];
       if (it.s > p.s + 3) break;
-      if (it.hit || Math.abs(it.s - p.s) > 1.4 || Math.abs(it.x - p.x) > it.r + 0.15) continue;
+      if (it.hit || Math.abs(it.s - p.s) > (this.car ? this.L / 2 : 1.4) || Math.abs(it.x - p.x) > it.r + (this.car ? this.W / 2 - 0.15 : 0.15)) continue;
       it.hit = true;
       if (it.type === 'coin') { this.coins += 10; this.tally.coins++; this.emit('coin', { at: it }); }
       else if (it.type === 'vada') { p.boost = Math.min(1, p.boost + 0.4); this.tally.vada++; this.emit('vada', { at: it }); }
@@ -409,11 +471,11 @@ export class Race {
       const p = this.player; if (this.over || p.doneAt || p.s < this.to) return;
       p.doneAt = this.time; this.phase = 'finish'; if (this.cop && !this.cop.done) this.shaken(); this.emit('leg'); return;
     }
-    const L = this.track.len;
+    const L = this.to; if (this.over) return;
     for (const r of this.rivals) if (!r.doneAt && r.s >= L) { r.doneAt = this.time; this.finished.push(r); }
     const p = this.player;
     if (!p.doneAt && p.s >= L) {
-      p.doneAt = this.time; this.finished.push(p); this.phase = 'finish'; p.crash = 0;
+      p.doneAt = this.time; this.finished.push(p); this.phase = 'finish'; p.crash = 0; if (this.slide.pts) this.bankDrift(); if (this.style === 'chase' && this.cop && !this.cop.done) this.shaken();
       this.place = this.finished.length;
       this.emit('finish', { place: this.place });
     }
@@ -425,7 +487,7 @@ export class Race {
   }
 
   results() {
-    const L = this.track.len;
+    const L = this.to;
     const rows = [this.player, ...this.rivals].map(r => ({
       name: r.name, you: !!r.isPlayer, time: r.doneAt || this.time + (L - r.s) / Math.max(15, r.top * 0.93 || 20),
     }));

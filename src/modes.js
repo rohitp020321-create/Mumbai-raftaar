@@ -1,6 +1,6 @@
 /* Reasons to ride again: three stars on every road, a new race every day, and paints to win.
    Pure: no DOM and no clock of its own, so the tests can run it. */
-import { ROUTES, BIKES } from './data.js';
+import { ROUTES, BIKES, CAR_EVENTS } from './data.js';
 import { rng } from './sim.js';
 
 /* Every road once, shuffled. The k-th shuffle of a seed never opens with the road the one before it closed on. */
@@ -17,7 +17,9 @@ export const DARES = {
   big: { say: n => `Squeeze past ${n} lorries or buses`, tag: n => `${n} lorries or buses`, now: r => r.tally.big },
   vada: { say: n => `Eat ${n} vada pav`, tag: n => `${n} vada pav`, now: r => r.tally.vada },
   coins: { say: n => `Collect ${n} coins`, tag: n => `${n} coins`, now: r => r.tally.coins },
-  shaken: { say: n => `Shake off the police ${n === 2 ? 'twice' : `${n} times`}`, tag: n => `${n} police escapes`, now: r => r.tally.shaken },
+  shaken: { say: n => `Shake off the police ${n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`}`, tag: n => `${n} police escape${n === 1 ? '' : 's'}`, now: r => r.tally.shaken },
+  dodge: { say: n => `Get through ${n} road blocks`, tag: n => `${n} road blocks`, now: r => r.dodged },
+  drift: { say: n => `Score ${n} drift points`, tag: n => `${n} drift points`, now: r => r.slide.score + Math.round(r.slide.pts) },
   top: { say: n => `Reach ${n} km/h`, tag: n => `${n} km/h`, now: r => Math.floor(r.tally.top * 3.6) },
   crash: { say: () => 'Top 3 without a crash', tag: () => 'Top 3, no crash', now: r => r.crashes, never: true, did: n => (n ? `You: ${n} crash${n === 1 ? '' : 'es'}` : 'No crash') },
   holes: { say: () => 'Top 3 without hitting a pothole', tag: () => 'Top 3, no potholes', now: r => r.tally.holes, never: true, did: n => (n ? `You: ${n} pothole${n === 1 ? '' : 's'}` : 'No potholes') },
@@ -33,6 +35,7 @@ export const fromBest = (route, best) => (best ? (best.place === 1 ? WIN : 0) | 
 export const count = bits => (bits & 1) + (bits >> 1 & 1) + (bits >> 2 & 1);
 export const total = all => ROUTES.reduce((n, r) => n + count(all[r.id] | 0), 0);
 export const STARS = ROUTES.length * 3, STAR_PAY = 500;
+export const carTotal = all => CAR_EVENTS.reduce((n, e) => n + count(all[e.key] | 0), 0), CAR_STARS_ALL = CAR_EVENTS.length * 3;
 
 /* ---------- daily race ---------- */
 /* Days are counted in Indian time, so a whole group gets the same race and it changes at midnight there. */

@@ -2,11 +2,12 @@
 import * as THREE from '../vendor/three.js';
 import { Geo, mixc } from './geo.js';
 import { signs, plate } from './art.js';
+import { LOOKS, EXTRA } from './cars.js';
 
 const TYRE = '#1b1c1f', METAL = '#a9adb3', DARK = '#2a2c31', TAIL = '#ff2a1c', AMBER = '#ff9a1f', LAMP = '#fff3cf';
 const SKIN = '#9a6440';
 
-function wheel(g, x, z, r, w, hub = '#c9ccd0') {
+export function wheel(g, x, z, r, w, hub = '#c9ccd0') {
   const s = Math.sign(x) || 1, was = [g.round, g.shine]; g.round = true;
   g.cyl(x, r - w / 2, z, r * 2, w, TYRE, { n: 16, rz: Math.PI / 2 }); g.cyl(x + s * 0.008, r - w / 2, z, r * 1.34, w, '#0f1012', { n: 14, rz: Math.PI / 2 });
   g.shine = 0.6; g.cyl(x + s * 0.014, r - w / 2, z, r * 1.14, w, hub, { n: 12, rz: Math.PI / 2 }); g.shine = 0;
@@ -112,7 +113,8 @@ export function makeBike({ kind, paint, accent, jacket = '#24262b', helmet = '#f
 /* ---------- traffic ---------- */
 const CARS = ['#e9e7e1', '#b9bdc2', '#7b1f26', '#24477c', '#4b4f56', '#c9542b', '#e9e7e1', '#2f6b57', '#d8c9a4'];
 
-function car(g, d, c, o) {
+/* loose: the wheels are made separately (cars.js). */
+export function car(g, d, c, o) {
   const { L, W, H, bonnet, boot, roof = c, tail = 0.62, waist = 0.92 } = o, a = -L / 2, b = L / 2, dk = mixc(c, '#000', 0.22), ws = a + bonnet, wr = b - boot, up = waist - 0.92, cab = 0.3 * (boot > 0.5 ? 1.5 : 0.7); g.round = true;
   g.shine = 0.75; g.loft([[a, 0.5, W * 0.72, 0.3], [a + 0.1, 0.53 + up / 2, W * 0.92, 0.46 + up], [a + 0.45, 0.555 + up / 2, W * 0.99, 0.58 + up], [ws, 0.585 + up / 2, W, 0.66 + up], [0, 0.6 + up / 2, W, 0.68 + up], [wr - 0.1, 0.6 + up / 2, W, 0.68 + up], [b - 0.35, 0.6 + up / 2, W * 0.99, 0.66 + up], [b - 0.07, 0.585 + up / 2, W * 0.93, 0.56 + up], [b, 0.56 + up / 2, W * 0.78, 0.4 + up]], c, { n: 20, p: 4.2 });
   g.shine = 1; g.hull([[ws, waist - 0.06, W * 0.9], [wr, waist - 0.03, W * 0.9], [wr - cab, H - 0.06, W * 0.76], [ws + 0.62, H - 0.06, W * 0.76]], '#18242d');
@@ -124,7 +126,8 @@ function car(g, d, c, o) {
     g.shine = 0.8; for (const z of [mx - 0.2, wr - 0.3]) g.box(x * (W * 0.5 + 0.004), 0.75 + up, z, 0.02, 0.03, 0.15, '#c5c9ce');
     g.shine = 0.7; g.ball(x * W * 0.385, tail + 0.06, b - 0.035, W * 0.19, 0.2, 0.12, TAIL, { glow: 0.95, d: 2 }); g.ball(x * W * 0.385, tail - 0.08, b - 0.025, W * 0.17, 0.08, 0.1, AMBER, { glow: 0.3, d: 1 });
     g.ball(x * W * 0.36, 0.64 + up * 0.7, a + 0.07, W * 0.2, 0.15, 0.16, LAMP, { glow: 1.4, d: 2 }); g.shine = 0.75; g.ball(x * (W * 0.5 + 0.07), waist + 0.05, ws + 0.38, 0.17, 0.13, 0.11, dk, { d: 2 });
-    for (const z of [a + 0.72, b - 0.72]) { g.shine = 0; g.cyl(x * (W / 2 - 0.075), 0.31 - 0.08, z, 0.74, 0.16, '#0d0e10', { n: 16, rz: Math.PI / 2 }); wheel(g, x * (W / 2 - 0.07), z, 0.3, 0.19); }
+    if (o.loose) for (const z of o.z) { g.shine = 0; g.cyl(x * (W / 2 - 0.1), o.r - 0.09, z, o.r * 2 + 0.14, 0.18, '#0d0e10', { n: 16, rz: Math.PI / 2 }); }
+    else for (const z of [a + 0.72, b - 0.72]) { g.shine = 0; g.cyl(x * (W / 2 - 0.075), 0.31 - 0.08, z, 0.74, 0.16, '#0d0e10', { n: 16, rz: Math.PI / 2 }); wheel(g, x * (W / 2 - 0.07), z, 0.3, 0.19); }
   }
   g.shine = 0.3; g.loft([[b - 0.14, 0.36, W * 0.95, 0.2], [b + 0.02, 0.36, W * 0.94, 0.19], [b + 0.06, 0.36, W * 0.8, 0.13]], o.bumper || DARK, { p: 4, n: 12 }); g.loft([[a + 0.14, 0.36, W * 0.95, 0.2], [a - 0.02, 0.36, W * 0.94, 0.19], [a - 0.06, 0.36, W * 0.8, 0.13]], o.bumper || DARK, { p: 4, n: 12 });
   g.box(0, 0.55 + up / 2, a + 0.0, W * 0.44, 0.13, 0.05, '#101113'); g.box(0, waist - 0.02, wr - 0.02, W * 0.6, 0.015, 0.05, '#101113'); g.tube([W * 0.3, 0.27, b - 0.1], [W * 0.3, 0.27, b + 0.06], 0.06, 0.06, METAL);
@@ -211,6 +214,7 @@ const BUILD = {
   },
   bus(g, d, v, pl) { bus(g, d, '#cf2027', { L: 10.5, H: 3.05, band: '#f2e6c9', sign: v % 6, plate: pl, ad: v % 8 }); },
   ddbus(g, d, v, pl) { bus(g, d, '#cf2027', { L: 9.6, H: 4.4, band: '#f2e6c9', sign: (v + 2) % 6, plate: pl, double: true, ad: (v + 3) % 8 }); },
+  police(g, d, v) { const o = LOOKS.police; car(g, d, '#f2f3f0', { ...o, plate: 'MH 01|POLICE 100' }); EXTRA.police(g, d, o); },
   nmmt(g, d, v, pl) { bus(g, d, '#2a9bb8', { L: 10.5, H: 3.05, band: '#f7f5ef', sign: 4, plate: pl, ad: v % 8 }); },
   tmt(g, d, v, pl) { bus(g, d, '#e8e4d8', { L: 10.5, H: 3.05, band: '#2e8b57', sign: (v + 1) % 6, plate: pl, ad: (v + 5) % 8 }); },
 };
@@ -251,8 +255,8 @@ export function makeItems(mat) {
 }
 
 /* Endless Ride: the arch where one road ends and the next begins, and the flag that marks a distance to beat. */
-export function makeGate(half, mat, signMat) {
-  const g = new Geo(), d = new Geo(true), o = new THREE.Group(), a = half + 0.8, next = signs().next, w = Math.min(10.4, half * 1.7), c = ['#17181b', '#ffc21a'];
+export function makeGate(half, mat, signMat, sign = 'next') {
+  const g = new Geo(), d = new Geo(true), o = new THREE.Group(), a = half + 0.8, next = signs()[sign], w = Math.min(10.4, half * 1.7), c = ['#17181b', '#ffc21a'];
   for (const x of [-a, a]) for (let i = 0; i < 8; i++) g.block(x, i * 0.95, 0, 0.5, 0.95, 0.5, c[i % 2]);
   g.box(0, 7.4, 0, a * 2 + 0.5, w / next.a + 0.5, 0.3, c[0]); d.sign(0, 7.4, 0.2, w, w / next.a, next, 0.5);
   for (let i = 0; i < 22; i++) { const x = (i - 10.5) * a / 11, y = 7.4 - w / next.a / 2 - 0.25; g.tri([x - a / 24, y, 0.1], [x + a / 24, y, 0.1], [x, y - 0.7, 0.1], ['#ff8a1c', '#ffc21a', '#e8413a'][i % 3]); }

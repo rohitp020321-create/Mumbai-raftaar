@@ -1,7 +1,7 @@
 {
   "name": "Mumbai Raftaar",
   "short_name": "Raftaar",
-  "description": "Race a motorbike through Mumbai, Navi Mumbai and Thane.",
+  "description": "Race bikes and cars through Mumbai, Navi Mumbai and Thane.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "fullscreen",

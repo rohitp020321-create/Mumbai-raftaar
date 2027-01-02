@@ -1,7 +1,8 @@
 # Mumbai Raftaar
 
-A motorbike racing game for phones, set on thirteen roads in and around Mumbai and out to Nagpur.
-Race five rivals through live traffic, win stars and coins, buy a faster bike, open the next road.
+A bike and car racing game for phones, set on thirteen roads in and around Mumbai and out to Nagpur,
+with five more just for cars.
+Race five rivals through live traffic, win stars and coins, buy a faster bike or car, open the next road.
 Then see how far you get in one life, and come back tomorrow for a new race.
 
 **[Play it in your browser](https://rohitp020321-create.github.io/Mumbai-raftaar/)**, on a phone or a computer.
@@ -30,6 +31,21 @@ offline, and keeps your progress on your own phone.
   the same bike, roads and traffic.
 - **Daily race:** one new race a day, the same for everyone, from midnight in India. Finishing it pays a bonus
   that grows with every day in a row, up to a week.
+
+**Or take a car**
+
+Tap **Car** on the home screen. There are five to collect, from an old classic to a supercar. Coins, paints and open
+roads are shared with the bikes; stars and records are separate, 93 car stars in all.
+
+- **Race:** the same thirteen roads through traffic, in something that does not fit between the lanes.
+- **Chase:** you are on the run. Find the gap in every road block and lose the police. Three hits and it is over.
+  Shaking off a police car wins one back.
+- **Drift:** hold **Drift** and steer into a bend to slide. Sliding scores points and fills your boost. Hit the edge
+  and the slide is lost.
+- **Laps:** closed circuits, no traffic.
+- **Endless Drive:** the same one-life ride, with its own best distance.
+
+Car races and Endless Drive can be sent to a friend as a link. Chase, Drift and Laps cannot, and the daily race is for bikes only.
 
 **On the road**
 
@@ -61,6 +77,16 @@ offline, and keeps your progress on your own phone.
 | Atal Setu | Sewri to Ulwe | 5.8 km | Blue hour, sea on both sides |
 | Samruddhi Mahamarg | Amane to Nagpur | 6.4 km | Storm clearing, rainbow ahead |
 
+And for cars only:
+
+| Road | Kind | Length | Look |
+|---|---|---|---|
+| BKC by Night | Drift | 2.9 km | Glass towers, neon |
+| Malabar Hill | Drift | 2.8 km | Dusk, hill bends over the sea |
+| Aarey Rally | Drift | 2.9 km | Mud road, misty forest |
+| Oval Circuit | Laps | 3 laps of 1.8 km | Cricket in the middle |
+| Mahalaxmi Circuit | Laps | 2 laps of 2.5 km | Round the racecourse |
+
 The roads are shortened and the landmarks simplified. Two-wheelers are not allowed on the real
 Sea Link, Coastal Road, Atal Setu or Samruddhi Mahamarg; this is the only place to ride one there.
 
@@ -90,7 +116,7 @@ There is no build step. Edit a file, then run:
 
 ```bash
 npm run stamp   # tells installed copies there is a new version; run it before every push
-npm test        # bots race every road with every bike and check it stays fair and every star can be won
+npm test        # bots race every road with every bike and car and check it stays fair and every star can be won
 ```
 
 A challenge only works if both phones build the same road. If you change roads, traffic, bikes or the race
@@ -106,8 +132,8 @@ To try it on your computer, serve the folder (`python3 -m http.server`) and open
 | `src/modes.js` | Stars and dares, the daily race and its streak, paints to win |
 | `src/endless.js` | Endless Ride: which roads come up, the pay, and its challenge links |
 | `src/ghost.js` | Records a run, and reads and writes challenge links |
-| `src/world.js`, `src/roads.js` | Shared scenery and the first six roads, then the newer seven |
-| `src/models.js` | Bikes, riders, vehicles |
+| `src/world.js`, `src/roads.js`, `src/tracks.js` | Shared scenery and the first six roads, the newer seven, then the five for cars |
+| `src/models.js`, `src/cars.js` | Bikes, riders and traffic, then the cars you drive |
 | `src/art.js`, `src/geo.js` | Drawn textures and signs, mesh builder |
 | `src/view.js`, `src/post.js` | Camera, weather, effects, and the finishing pass for glow and the three looks |
 | `src/audio.js` | Engine, horns and the dhol loop, all generated |

@@ -7,19 +7,24 @@ export const POST = 900;
 
 export class Track {
   constructor(route) {
-    this.route = route;
+    /* loop: the far end joins the start, and s keeps counting up lap after lap. */
+    this.route = route; const loop = this.loop = !!route.loop, pre = this.pre = loop ? 0 : PRE;
     this.len = route.sections.reduce((a, s) => a + s.len, 0);
     this.half = (route.lanes * LANE) / 2 + 0.5;
-    const n = Math.round((PRE + this.len + POST) / STEP) + 1;
+    const n = Math.round((pre + this.len + (loop ? 0 : POST)) / STEP) + 1;
     this.n = n;
     this.px = new Float32Array(n); this.py = new Float32Array(n); this.pz = new Float32Array(n);
     this.ph = new Float32Array(n); this.pk = new Float32Array(n);
     let x = 0, z = 0, h = 0;
     for (let i = 0; i < n; i++) {
-      const { k, y } = this.shape(i * STEP - PRE);
+      const { k, y } = this.shape(i * STEP - pre);
       this.px[i] = x; this.py[i] = y; this.pz[i] = z; this.ph[i] = h; this.pk[i] = k;
       h += k * STEP;
       x += Math.sin(h) * STEP; z -= Math.cos(h) * STEP;
+    }
+    if (loop) { /* whatever is left over at the join is shared out along the lap */
+      const e = n - 1, dx = this.px[e], dz = this.pz[e], dh = this.ph[e] - Math.sign(this.ph[e]) * Math.PI * 2; this.turn = this.ph[e] - dh;
+      for (let i = 0; i < n; i++) { const t = i / e; this.px[i] -= dx * t; this.pz[i] -= dz * t; this.ph[i] -= dh * t; }
     }
   }
 
@@ -38,11 +43,13 @@ export class Track {
   }
 
   at(s, out = {}) {
-    const f = Math.min(this.n - 1.001, Math.max(0, (s + PRE) / STEP));
+    const lap = this.loop ? Math.floor(s / this.len) : 0;
+    const f = Math.min(this.n - 1.001, Math.max(0, (s - lap * this.len + this.pre) / STEP));
     const i = f | 0, t = f - i, j = i + 1;
     const mix = a => a[i] + (a[j] - a[i]) * t;
     out.x = mix(this.px); out.y = mix(this.py); out.z = mix(this.pz);
     out.h = mix(this.ph); out.k = mix(this.pk);
+    if (lap) out.h += this.turn * lap;
     out.slope = (this.py[j] - this.py[i]) / STEP;
     return out;
   }

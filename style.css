@@ -43,7 +43,9 @@ h1 span{display:block;color:var(--taxi);font-size:.74em;line-height:1.05}
 #modes button{position:relative}
 #modes .dot::after{content:"";position:absolute;top:5px;right:5px;width:10px;height:10px;border-radius:50%;background:var(--taxi)}
 #modes .dot[aria-pressed=true]::after{background:var(--red)}
-#home:not([data-mode=race]) .arrow{display:none}
+#home:is([data-mode=endless],[data-mode=daily]) .arrow{display:none}
+#kind{position:absolute;left:calc(var(--l) + 16px);bottom:100%;margin-bottom:6px;padding:5px;border-radius:12px 12px 0 0;background:var(--red);margin:0}#kind button{min-width:84px;min-height:44px}
+#home.car #modes{gap:4px}#home.car #modes button{flex:1 1 auto;padding-inline:3px;font-size:clamp(17px,5vw,21px)}
 .panel{position:absolute;inset:auto 0 0;background:var(--red);padding:16px calc(var(--r) + 16px) calc(var(--b) + 18px) calc(var(--l) + 16px);display:grid;gap:10px;border-top:6px solid var(--taxi)}
 .pick{display:flex;align-items:center;gap:10px;text-align:center}
 .pick>div{flex:1}
@@ -99,7 +101,7 @@ em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
 #hud button{pointer-events:auto;touch-action:none}
 #stop{background:#1a1214b0}
 #lap{position:absolute;left:0;right:0;top:calc(var(--t) + 112px);text-align:center;opacity:0;line-height:1}
-#lap span{display:block;font-size:24px;font-weight:500;color:var(--taxi)}#lap b{font-size:34px}
+#hud.styled #lap{top:calc(var(--t) + 126px)}#hud.styled #gap{white-space:nowrap}#lap span{display:block;font-size:24px;font-weight:500;color:var(--taxi)}#lap b{font-size:34px}
 #lap.on{animation:lap 2.8s}
 @keyframes lap{0%{opacity:0;transform:translateY(-12px)}12%,80%{opacity:1;transform:none}100%{opacity:0}}
 #big{position:absolute;left:12px;right:12px;top:27%;text-align:center;font-size:clamp(54px,17vw,110px);font-weight:700;line-height:.85;color:#fff;text-shadow:0 3px 0 var(--red),0 0 20px #0009}
@@ -162,17 +164,21 @@ body[data-screen=home] #toast{bottom:auto;top:calc(var(--t) + 116px)}
 @media(max-height:860px) and (orientation:portrait),(max-height:430px) and (orientation:landscape){#e-rows.lean li:nth-child(n+4):not(.you){display:none}}
 @media(max-height:700px) and (orientation:portrait),(max-height:430px) and (orientation:landscape){#e-rows.trip li:nth-last-child(n+4){display:none}}
 @media(max-height:860px) and (orientation:portrait){.end>div{gap:8px;padding-block:14px}.end .go,.end .dare{flex:1 1 calc(50% - 5px)}.end .acts button{font-size:23px;padding-inline:6px;text-wrap:balance}}
+@media(orientation:portrait) and (min-height:701px){.trio .go{flex:1 0 100%!important}}
+@media(orientation:portrait) and (max-height:700px){.end .trio{flex-wrap:nowrap}.end .trio button{flex:1 1 auto!important;font-size:20px;white-space:nowrap;padding-inline:4px}}
 
 /* landscape: panel becomes a side board */
 @media(orientation:landscape){
   .panel{inset:0 auto 0 0;width:min(46vw,420px);border-top:0;border-right:6px solid var(--taxi);align-content:center;padding-top:calc(var(--t) + 12px);padding-right:16px;overflow-y:auto}
-  .logo{left:min(46vw,420px)}body[data-screen=home] #toast{left:calc(50% + min(23vw,210px));max-width:48vw;top:auto;bottom:calc(var(--b) + 24px)}h1{font-size:clamp(34px,13vh,60px)}
+  #home.car #modes button{font-size:clamp(16px,2.5vw,21px)}
+  #kind{position:fixed;left:calc(min(46vw,420px) + 16px);bottom:calc(var(--b) + 14px);border-radius:12px}
+  .logo{left:min(46vw,420px)}body[data-screen=home] #toast{left:calc(50% + min(23vw,210px));max-width:48vw;top:auto;bottom:calc(var(--b) + 82px)}h1{font-size:clamp(34px,13vh,60px)}
   .pick h2{font-size:clamp(28px,8.5vh,44px)}
   .speed{bottom:calc(var(--b) + 120px)}
   #big.long{font-size:clamp(38px,15vh,72px)}
   .thumbs{width:auto;grid-template-columns:110px 150px;align-items:end}
   #brake{min-height:80px}#pad{width:min(34vw,270px)}
-  #big{top:33%;font-size:clamp(54px,24vh,120px)}#pops{top:calc(var(--t) + 84px);left:calc(var(--l) + 16px);right:62%;text-align:left}#lap{top:calc(var(--t) + 92px)}.road{position:relative}#goal{position:absolute;left:0;right:0;top:25px}
+  #big{top:33%;font-size:clamp(54px,24vh,120px)}#pops{top:calc(var(--t) + 84px);left:calc(var(--l) + 16px);right:62%;text-align:left}#lap,#hud.styled #lap{top:calc(var(--t) + 92px)}.road{position:relative}#goal{position:absolute;left:0;right:0;top:25px}
   .end>div{width:min(100%,740px);grid-template-columns:1fr 1fr;column-gap:18px}.end .col{display:grid;gap:8px;align-content:center}.end #e-place{font-size:76px;padding-top:12px}.end #e-place.long{font-size:min(70px,9vw)}.end #e-duel{font-size:26px}.end .acts{grid-column:1/-1;flex-wrap:nowrap}.end .acts button{font-size:24px;flex:1 1 auto}
   #settings>div{width:min(100%,760px);grid-template-columns:auto 1fr auto 1fr;align-items:center;gap:8px 12px}#settings h2,#settings .go{grid-column:1/-1}
 }

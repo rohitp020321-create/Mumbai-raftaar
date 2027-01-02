@@ -59,6 +59,15 @@ function facade(style) {
 let _facades;
 export const facades = () => _facades || (_facades = [0, 1, 2, 3].map(facade));
 
+/* A mud road: ruts, stones, grass creeping in from the edges. */
+export function dirt(lanes) {
+  const W = 1024, H = 1024, r = rng(77), [c, g] = canvas(W, H); g.fillStyle = '#8a6444'; g.fillRect(0, 0, W, H); const real = lanes * 3.4 + 1, px = m => (m / real) * W;
+  for (let i = 0; i < 60; i++) { const x = r() * W, y = r() * H, q = 50 + r() * 150; for (const oy of [-H, 0, H]) { const d = g.createRadialGradient(x, y + oy, 0, x, y + oy, q); d.addColorStop(0, i % 2 ? 'rgba(70,42,24,.3)' : 'rgba(190,150,108,.26)'); d.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = d; g.fillRect(x - q, y + oy - q, q * 2, q * 2); } }
+  for (let i = 0; i < lanes; i++) for (const o of [0.95, 2.45]) { const x = px(0.5 + i * 3.4 + o), w = px(0.34), d = g.createLinearGradient(x - w, 0, x + w, 0); d.addColorStop(0, 'rgba(50,28,16,0)'); d.addColorStop(0.5, 'rgba(50,28,16,.42)'); d.addColorStop(1, 'rgba(50,28,16,0)'); g.fillStyle = d; g.fillRect(x - w, 0, w * 2, H); }
+  for (let i = 0; i < 16000; i++) { const k = r(), q = 1.5 + r() * 3; g.fillStyle = k < 0.5 ? 'rgba(40,24,14,.22)' : k < 0.93 ? 'rgba(214,180,140,.18)' : 'rgba(226,214,196,.5)'; g.fillRect(r() * W, r() * H, q, q); }
+  for (let i = 0; i < 5200; i++) { const e = r() * r() * px(1.3), x = i % 2 ? e : W - e; g.strokeStyle = ['#5d8f3f', '#4c7a34', '#7a9a48'][i % 3]; g.lineWidth = 2; const y = r() * H; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 9, y - 6 - r() * 12); g.stroke(); }
+  const t = tex(c, { repeat: 1 }); t.anisotropy = 8; return t;
+}
 /* ---------- road: full carriageway across, 9 m along ---------- */
 export function road(lanes, wet, patched) {
   const W = 1024, H = 1024, r = rng(lanes * 13 + (wet ? 7 : 0)), [c, g] = canvas(W, H);

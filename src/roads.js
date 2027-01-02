@@ -71,7 +71,7 @@ export const ROADS = {
     const a = Math.max(24, m * 0.5), b = Math.max(12, m * 0.5); return x <= a ? x : a + b * (1 - Math.exp(-(x - a) / b));
   },
   /* A slope beside the road. N: distances out from the edge, high(s, i): height above the road at each. */
-  slope(side, N, high, cols, { step = 15, s0 = -PRE, s1 = this.end - step, skip = () => false, trees = 0, size = [6, 5], tint = '#8a7a4a', from = 1, back = 0, gap = null } = {}) {
+  slope(side, N, high, cols, { step = 15, s0 = this.start, s1 = this.end - step, skip = () => false, trees = 0, size = [6, 5], tint = '#8a7a4a', from = 1, back = 0, gap = null } = {}) {
     const T = this.track, r = this.r, H = (s, i) => high(s, i) * this.tuck(s, side, N[i]) / N[i], P = (s, i) => { const p = T.pos(s, this.out(side, this.tuck(s, side, N[i])), H(s, i)); return [p.x, p.y, p.z]; }; /* ground pulled in on a bend gets lower too, so it never turns into a wall */
     for (let q = s0; q < s1; q += step) { let s = q, e = q + step; if (gap) { if (s >= gap[0] && e <= gap[1]) continue; if (s < gap[0]) e = Math.min(e, gap[0]); else s = Math.max(s, Math.min(e, gap[1])); } const g = this.block(s).solid; for (let i = 0; i < N.length - 1; i++) { g.base.identity(); const c = cols[Math.min(cols.length - 1, Math.floor(i * cols.length / (N.length - 1)))]; g.quad(P(s, i), P(s, i + 1), P(e, i + 1), P(e, i), mixc(c, tint, r() * 0.2)); }
       if (back) { const B = q => { const p = T.pos(q, this.out(side, this.tuck(q, side, back)), -1); return [p.x, p.y, p.z]; }, n = N.length - 1; g.quad(P(s, n), B(s), B(e), P(e, n), mixc(cols[cols.length - 1], tint, r() * 0.2)); } /* the far side of the hill, seen across a bend */ }
@@ -134,7 +134,7 @@ export const ROADS = {
       for (const a of arms) { const at = u => { const p = T.pos(s + gap * u, x + a, -0.3 + h + (tall && !a ? 3 : 0.2) - Math.sin(u * Math.PI) * (tall ? 2.6 : 0.8)); return [p.x, p.y, p.z]; }; for (let i = 0; i < 4; i++) w.tube(at(i / 4), at((i + 1) / 4), 0.045, 0.045, '#33363b', { n: 3 }); }
     });
   },
-  guard(side, s0 = -PRE, s1 = this.end) { /* steel crash rail */
+  guard(side, s0 = this.start, s1 = this.end) { /* steel crash rail */
     const x = this.out(side, 0.35); this.strip(s0, s1, [[x, 0.88, '#d9dde0'], [x + 0.06 * side, 0.68, '#a3abb1'], [x, 0.48, '#d9dde0'], [x, 0.38, null]]); this.every(5, s => { this.put(s, x + side * 0.12, 0).solid.block(0, 0, 0, 0.1, 0.8, 0.12, '#8f979d'); }, s0 + 2, s1);
   },
   parapet(side, s0, s1, c = '#d3d3cb') { const x = this.out(side, 0), k = side; this.strip(s0, s1, [[x, 0, c], [x + k * 0.2, 0.95, c], [x + k * 0.55, 0.95, '#9fa39c'], [x + k * 0.6, -1.6, null]]); },

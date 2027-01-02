@@ -2,13 +2,14 @@
    Everything is served from one stamped cache, so a phone never mixes files from two versions.
    A new version downloads in the background and is used the next time the game opens.
    After changing any file run: node tools/stamp.mjs */
-const VERSION = "cb2128b29d";
+const VERSION = "df7bd684c8";
 const FILES = [
   "./index.html",
   "./style.css",
   "./raftaar.webmanifest",
   "./src/art.js",
   "./src/audio.js",
+  "./src/cars.js",
   "./src/data.js",
   "./src/endless.js",
   "./src/geo.js",
@@ -21,6 +22,7 @@ const FILES = [
   "./src/roads.js",
   "./src/sim.js",
   "./src/track.js",
+  "./src/tracks.js",
   "./src/view.js",
   "./src/world.js",
   "./vendor/three.js",
@@ -45,6 +47,7 @@ self.addEventListener("install", e => {
 const MISSED = {
   "69745be0f1": /#[ce]=/, "9ebfcb28bd": /#[ce]=/, "dda1fb27da": /#e=|#c=1\.(bandra|coastal|nh48|konkan|ghat|atal|samruddhi)\./,
   "f3ebae610a": /#e=|#c=1\.samruddhi\./, "894c0083d0": /#e=|#c=1\.samruddhi\./,
+  "cb2128b29d": /#[ce]=1\.[0-9a-z]+\.(padmini|chhotu|sherpa|tashan|bijli)\./,
 };
 async function retry(keys) {
   for (const c of await self.clients.matchAll({ type: "window" }))

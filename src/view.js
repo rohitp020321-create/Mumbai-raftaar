@@ -6,7 +6,8 @@ import { Track, LANE } from './track.js';
 import { Race } from './sim.js';
 import { Post } from './post.js';
 import { AIR } from './geo.js';
-import { RIVALS } from './data.js';
+import { RIVALS, CAR_RIVALS } from './data.js';
+import { makeCar } from './cars.js';
 
 const VARIANTS = 3, SPARKS = 90, LIGHTS = 170;
 const lerp = (a, b, t) => a + (b - a) * t, damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
@@ -92,12 +93,13 @@ export class View {
   /* 0 is solid, 3 is nearly clear. */
   veil(o, n) { const u = o.userData; if ((u.veil || 0) === n) return; if (!n) u.fade = 0; u.veil = n; const m = materials(), to = n ? m.ghost[n - 1] : m; o.traverse(q => { if (q.isMesh) q.material = q.material.map ? to.sign : to.body; }); }
   /* Fade whatever sits between the camera and your bike: a rival on your tail, a bus you just cut in front of. */
-  clear(o, r, half, wide, dt) { const p = this.race.player, d = r.s - p.s, on = this.race.phase !== 'countdown' && d - half < -0.9 && d + half > -6.6 && Math.abs(r.x - this.sway) < wide + 0.55, u = o.userData; u.fade = damp(u.fade || 0, on ? 3 : 0, 15, dt); this.veil(o, Math.round(u.fade)); }
+  clear(o, r, half, wide, dt) { const p = this.race.player, d = r.s - p.s, on = this.race.phase !== 'countdown' && d - half < (this.race.car ? -2 : -0.9) && d + half > (this.race.car ? -8.6 : -6.6) && Math.abs(r.x - this.sway) < wide + 0.55, u = o.userData; u.fade = damp(u.fade || 0, on ? 3 : 0, 15, dt); this.veil(o, Math.round(u.fade)); }
 
-  makeRider(spec) { const m = materials(), b = makeBike(spec, m.body, m.sign); b.rotation.order = 'YXZ'; this.scene.add(b); return b; }
+  makeRider(spec) { const m = materials(), b = (spec.look ? makeCar : makeBike)(spec, m.body, m.sign); b.rotation.order = 'YXZ'; this.scene.add(b); return b; }
   setBike(bike, colour) {
+    this.neon = bike.look === 'tuner' && this.env?.night > 0.5 ? [0.1, 0.75, 1] : null;
     this.bikeSpec = [bike, colour]; if (this.me) { this.me.removeFromParent(); this.me.traverse(o => o.geometry?.dispose()); }
-    this.me = this.makeRider({ kind: bike.kind, paint: colour.c || colour, accent: colour.accent, jacket: '#2b2f38', helmet: '#f7f3ea', plateText: 'MH 01|BR 0007' }); bindAtlas();
+    this.me = this.makeRider({ kind: bike.kind, look: bike.look, paint: colour.c || colour, accent: colour.accent, jacket: '#2b2f38', helmet: '#f7f3ea', plateText: 'MH 01|BR 0007' }); bindAtlas();
   }
 
   /* ghost: { run, kind } is a recorded ride to draw see-through. It never touches anything.
@@ -105,10 +107,12 @@ export class View {
   startRace(bike, seed, { ghost = null, police = true, flags = [], ...rules } = {}) {
     this.clearRace(); this.race = new Race(this.track, bike, seed, { police, ...rules }); this.chase = ghost; this.tag = null; this.flags = flags;
     if (rules.endless) { const m = materials(), w = this.world.HW, k = w.toFixed(1); this.props ||= {}; [this.gate, this.flag] = this.props[k] ||= [makeGate(w, m.body, m.sign), makeFlag(w, m.body)]; bindAtlas(); this.scene.add(this.gate, this.flag); this.gate.visible = true; this.flag.visible = false; this.plant(this.gate, this.race.to); }
-    if (!this.cop) { this.cop = this.makeRider({ kind: 'classic', paint: '#f7f5ef', jacket: '#b8995c', helmet: '#f7f5ef', plateText: 'MH 01|POLICE 100' }); bindAtlas(); } this.cop.visible = false;
-    if (ghost && this.shade?.kind !== ghost.kind) { if (this.shade) { this.shade.o.removeFromParent(); this.shade.o.traverse(o => o.geometry?.dispose()); } const o = this.makeRider({ kind: ghost.kind, paint: '#7fd8ff', jacket: '#d8f3ff', helmet: '#ffffff', plateText: 'MH 01|GHOST', lite: true }); this.shade = { o, kind: ghost.kind }; bindAtlas(); }
+    /* rivals and police drive what you drive: bikes after a bike, cars after a car */
+    if (rules.style === 'chase') { const w = this.world.HW, k = `c${w.toFixed(1)}`; this.props ||= {}; const m = materials(); this.gate = this.props[k] ||= makeGate(w, m.body, m.sign, 'finish'); bindAtlas(); this.scene.add(this.gate); this.gate.visible = this.race.to < this.track.len - 1; this.plant(this.gate, this.race.to); }
+    const car = !!bike.car, set = (this.sets ||= {})[car ? 'car' : 'bike'] ||= {}; for (const f of [...(this.foes || []), this.cop]) if (f) f.visible = false; if (!set.cop) { set.cop = this.makeRider(car ? { look: 'police', paint: '#f2f3f0', plateText: 'MH 01|POLICE 100' } : { kind: 'classic', paint: '#f7f5ef', jacket: '#b8995c', helmet: '#f7f5ef', plateText: 'MH 01|POLICE 100' }); bindAtlas(); } this.cop = set.cop; this.cop.visible = false; if (rules.style === 'chase') for (const v of [0, 1, 2, 3]) this.template('police', v);
+    if (ghost && this.shade?.kind !== (ghost.look || ghost.kind)) { if (this.shade) { this.shade.o.removeFromParent(); this.shade.o.traverse(o => o.geometry?.dispose()); } const o = this.makeRider({ kind: ghost.kind, look: ghost.look, paint: '#7fd8ff', jacket: '#d8f3ff', helmet: '#ffffff', plateText: 'MH 01|GHOST', lite: true }); this.shade = { o, kind: ghost.look || ghost.kind }; bindAtlas(); }
     if (this.shade) this.shade.o.visible = false; this.mode = 'race'; this.camT = 0; this.sway = this.race.player.x; this.shake = 0; this.crashT = 0;
-    if (!this.foes) { this.foes = RIVALS.map((r, i) => this.makeRider({ ...r, lite: true, plateText: `MH 0${i + 1}|${r.name.slice(0, 2).toUpperCase()} ${1100 + i * 1371}` })); bindAtlas(); }
+    if (!set.foes) { set.foes = (car ? CAR_RIVALS : RIVALS).map((r, i) => this.makeRider({ ...r, lite: true, plateText: `MH 0${i + 1}|${r.name.slice(0, 2).toUpperCase()} ${1100 + i * 1371}` })); bindAtlas(); } this.foes = set.foes;
     this.foes.forEach((f, i) => { f.visible = i < this.race.rivals.length; });
     this.drawn = this.race.items.map(it => { const o = this.items[it.type].clone(), p = this.track.pos(it.s, it.x, it.type === 'coin' ? 0.75 : it.type === 'vada' ? 0.8 : 0); o.position.set(p.x, p.y, p.z); o.rotation.set(0, -p.h, 0); o.visible = false; this.scene.add(o); return { o, it, y: p.y }; });
     return this.race;
@@ -116,7 +120,7 @@ export class View {
   clearRace() {
     for (const o of this.live.values()) this.give(o); this.live.clear(); for (const d of this.drawn || []) d.o.removeFromParent(); this.drawn = [];
     for (const f of [...(this.foes || []), this.cop, this.shade?.o, this.gate, this.flag]) if (f) f.visible = false; this.tag = null; if (!this.race && this.oncoming) return; this.race = null;
-    if (this.me) { const u = this.me.userData.rider; u.position.set(0, 0, 0); u.rotation.set(0, 0, 0); }
+    if (this.me?.userData.car) { this.me.userData.shell.rotation.set(0, 0, 0); this.me.userData.shell.position.set(0, 0, 0); } else if (this.me) { const u = this.me.userData.rider; u.position.set(0, 0, 0); u.rotation.set(0, 0, 0); }
   }
   home(mode) { this.clearRace(); this.mode = mode; }
   /* Stand something across the road. */
@@ -140,12 +144,26 @@ export class View {
 
   /* Stand a bike on the road, leaning into the turn. */
   ride(o, r, dt, grip = 1) {
-    const p = this.track.pos(r.s, r.x, 0, this.q); o.position.set(p.x, p.y, p.z);
+    const p = this.track.pos(r.s, r.x, 0, this.q); o.position.set(p.x, p.y, p.z); if (o.userData.car) { this.drive(o, r, p, dt); return; }
     const want = -Math.max(-0.75, Math.min(0.75, (r.vx || 0) * 0.062 * grip + p.k * r.v * r.v * 0.035)); o.userData.lean = damp(o.userData.lean || 0, want, 9, dt);
     o.rotation.set(Math.atan(p.slope), -p.h - (r.vx || 0) / Math.max(12, r.v) * 0.55, o.userData.lean); const u = o.userData; u.wf.rotation.x -= r.v * dt / 0.31; u.wr.rotation.x = u.wf.rotation.x; u.wf.rotation.y = -Math.max(-0.3, Math.min(0.3, (r.vx || 0) * 0.05));
     /* hang off into the bend and look where you are going */
     const w = o.userData.lean; u.head.rotation.set(-0.06 - r.v * 0.002, w * 0.55, -w * 0.5); if (!r.isPlayer) { u.rider.position.set(-w * 0.13, Math.sin(this.t * 9 + r.s * 0.1) * 0.004, 0); u.rider.rotation.z = w * 0.28; }
   }
+
+  /* Put a car on the road: it rolls outwards, dips under braking, and hangs its tail out in a drift. */
+  drive(o, r, p, dt) {
+    const u = o.userData, sl = r.isPlayer && this.race ? this.race.slide.a : 0, vx = r.vx || 0, want = Math.max(-0.07, Math.min(0.07, vx * 0.007 + p.k * r.v * r.v * 0.0035)) + sl * 0.07; u.roll = damp(u.roll || 0, want, 7, dt); u.pitch = damp(u.pitch || 0, r.boosting ? 0.022 : r.braking && r.v > 5 ? -0.03 : 0, 6, dt);
+    o.rotation.set(Math.atan(p.slope), -p.h - vx / Math.max(12, r.v) * 0.5 - sl * 0.85, 0); u.shell.rotation.set(u.pitch, 0, u.roll); u.shell.position.y = Math.sin(this.t * 13 + r.s * 0.3) * 0.004 * Math.min(1, r.v / 20);
+    for (const w of u.wheels) { w.m.rotation.x -= r.v * dt / u.o.r; if (w.front) w.turn.rotation.y = -Math.max(-0.45, Math.min(0.45, vx * 0.05 - sl * 0.9)); }
+  }
+  /* Smoke, or mud, off the back wheels. */
+  smoke(u, q, p) {
+    if (this.puff && this.t - this.puff < 0.03) return; this.puff = this.t; const c = this.track.route.rough ? '#8a6444' : '#a9a9b0';
+    for (const w of u.wheels) if (!w.front) { const a = w.turn.getWorldPosition(new THREE.Vector3()); a.y += 0.05; const at = this.bit; this.spray(a, 3, c, 1.5, 0.12, 1.3); const f = this.fwd(p); for (let i = 0; i < 3; i++) this.bits[(at + i) % SPARKS].v.addScaledVector(f, p.v * 0.35); }
+  }
+  /* Tail lights, by size. */
+  tail(o, h, light, bright = 1) { const c = o.userData.o; for (const x of [-1, 1]) light(o.position, x * c.W * 0.38, (c.tail || 0.72) + 0.04, c.L / 2 + 0.06, h, 1.5 * bright, 1, 0.1, 0.05); }
 
   update(dt, input) {
     this.t += dt; const { track: T, race } = this; if (!T) return [];
@@ -158,16 +176,20 @@ export class View {
       ev = race.events.splice(0); for (const e of ev) this.event(e);
       const p = race.player; this.ride(this.me, p, dt); this.me.visible = !(p.safe > 0 && this.t % 0.2 < 0.08);
       const u = this.me.userData;
-      if (p.crash > 0) { const t = (this.crashT += dt), k = Math.min(1, t * 2.6); this.me.rotation.z = -k * 1.45; this.me.position.y += 0.1; this.me.rotation.y += t * 1.8; u.rider.position.set(t * 0.5, Math.max(-0.1, Math.sin(Math.min(1, t * 1.25) * Math.PI) * 1.3), -Math.min(3.4, t * 4.2)); u.rider.rotation.set(-Math.min(7.4, t * 7), 0, Math.min(1.2, t)); }
+      if (u.car) {
+        if (p.crash > 0) { const t = (this.crashT += dt), e = 1 - Math.exp(-t * 2.4); this.me.rotation.y += e * 5.2 * (p.x > 0 ? -1 : 1); u.shell.rotation.z = Math.sin(Math.min(1, t * 1.5) * Math.PI) * 0.35; u.shell.position.y = Math.sin(Math.min(1, t * 1.9) * Math.PI) * 0.5; if (Math.random() < 0.5) { const a = this.me.position.clone(); a.y += 0.9; this.spray(a, 1, '#5a5a60', 1.2, 0.3, 2.4); } }
+        else if (race.slide.on) this.smoke(u, this.q, p);
+      } else if (p.crash > 0) { const t = (this.crashT += dt), k = Math.min(1, t * 2.6); this.me.rotation.z = -k * 1.45; this.me.position.y += 0.1; this.me.rotation.y += t * 1.8; u.rider.position.set(t * 0.5, Math.max(-0.1, Math.sin(Math.min(1, t * 1.25) * Math.PI) * 1.3), -Math.min(3.4, t * 4.2)); u.rider.rotation.set(-Math.min(7.4, t * 7), 0, Math.min(1.2, t)); }
       else { const e = u.tuck = damp(u.tuck || 0, p.boosting ? 1 : p.braking ? -0.6 : 0, 8, dt), w = u.lean || 0; u.rider.position.set(-w * 0.15, -0.03 * Math.max(0, e) + Math.sin(this.t * 11) * 0.0035 * Math.min(1, p.v / 20), 0); u.rider.rotation.set(-0.1 * e, 0, w * 0.3); if (p.braking && p.v > 12) this.me.rotation.x -= 0.03; }
-      sh(this.track.pos(p.s, p.x, 0, this.q), 1.0, 2.7, this.q.h); if (night || p.braking) light(this.me.position, 0, 0.95, 0.9, this.q.h, p.braking ? 2.4 : 1.3, 1, 0.12, 0.06);
-      if (p.boosting) for (const x of [-0.06, 0.06]) light(this.me.position, 0.22 + x, 0.42, 0.95, this.q.h, 1.5 + Math.random(), 0.35, 0.6, 1);
-      race.rivals.forEach((r, i) => { const o = this.foes[i], d = r.s - p.s; o.visible = d > -40 && d < 620; if (!o.visible) return; this.ride(o, r, dt); this.clear(o, r, 0.9, 0.45, dt); sh(this.track.pos(r.s, r.x, 0, this.q), 1.0, 2.7, this.q.h); if (night) light(o.position, 0, 0.95, 0.9, this.q.h, 1.2, 1, 0.12, 0.06); });
+      if (u.car) { const q = this.track.pos(p.s, p.x, 0, this.q); q.h += race.slide.a * 0.85; sh(q, u.o.W * 1.45, u.o.L * 1.3, q.h); if (night || p.braking) this.tail(this.me, q.h, light, p.braking ? 1.8 : 1); if (p.boosting) for (const x of [-0.4, 0.4]) light(this.me.position, x, 0.34, u.o.L / 2 + 0.2, q.h, 2 + Math.random() * 1.4, 0.35, 0.6, 1); if (this.neon) for (const x of [-0.9, 0.9]) for (const z of [-1.2, 0, 1.2]) light(this.me.position, x, 0.12, z, q.h, 2.2, ...this.neon); }
+      else { sh(this.track.pos(p.s, p.x, 0, this.q), 1.0, 2.7, this.q.h); if (night || p.braking) light(this.me.position, 0, 0.95, 0.9, this.q.h, p.braking ? 2.4 : 1.3, 1, 0.12, 0.06);
+      if (p.boosting) for (const x of [-0.06, 0.06]) light(this.me.position, 0.22 + x, 0.42, 0.95, this.q.h, 1.5 + Math.random(), 0.35, 0.6, 1); }
+      race.rivals.forEach((r, i) => { const o = this.foes[i], d = r.s - p.s; o.visible = d > -40 && d < 620; if (!o.visible) return; this.ride(o, r, dt); if (race.car) { const c = o.userData.o, q = this.track.pos(r.s, r.x, 0, this.q); this.clear(o, r, c.L / 2, c.W / 2, dt); sh(q, c.W * 1.45, c.L * 1.3, q.h); if (night) this.tail(o, q.h, light); return; } this.clear(o, r, 0.9, 0.45, dt); sh(this.track.pos(r.s, r.x, 0, this.q), 1.0, 2.7, this.q.h); if (night) light(o.position, 0, 0.95, 0.9, this.q.h, 1.2, 1, 0.12, 0.06); });
 
       const c = race.cop, k = this.cop; k.visible = !!c && c.s - p.s > -40;
       if (k.visible) { /* red one side, blue the other, taking turns */
-        this.ride(k, c, dt); this.clear(k, c, 0.9, 0.05, dt); sh(this.track.pos(c.s, c.x, 0, this.q), 1.0, 2.7, this.q.h);
-        if (!c.done) { const left = calm.matches || this.t % 0.7 < 0.35, size = night ? 4.6 : 3.6; if (left) light(k.position, -0.26, 1.3, 0.6, this.q.h, size, 1, 0.1, 0.08); if (!left || calm.matches) light(k.position, 0.26, 1.3, 0.6, this.q.h, size, 0.15, 0.35, 1); }
+        const big = race.car, hi = big ? 2.0 : 1.3; this.ride(k, c, dt); this.clear(k, c, big ? 2.2 : 0.9, big ? 0.9 : 0.05, dt); sh(this.track.pos(c.s, c.x, 0, this.q), big ? 2.6 : 1.0, big ? 5.7 : 2.7, this.q.h);
+        if (!c.done) { const left = calm.matches || this.t % 0.7 < 0.35, size = night ? 4.6 : 3.6; if (left) light(k.position, -0.26, hi, big ? -0.1 : 0.6, this.q.h, size, 1, 0.1, 0.08); if (!left || calm.matches) light(k.position, 0.26, hi, big ? -0.1 : 0.6, this.q.h, size, 0.15, 0.35, 1); }
       }
       if (this.chase) {
         const g = this.chase.run.at(race.time, this.gq ||= {}), o = this.shade.o, d = g.s - p.s; this.tag = null;
@@ -184,14 +206,15 @@ export class View {
       const seen = new Set();
       for (const t of race.traffic) {
         seen.add(t.id); let o = this.live.get(t.id); if (!o) { o = this.take(t.kind, (t.tint * VARIANTS) | 0); this.live.set(t.id, o); }
-        const q = T.pos(t.s, t.x, 0, this.q); o.position.set(q.x, q.y, q.z); o.rotation.order = 'YXZ'; o.rotation.set(Math.atan(q.slope), -q.h - t.turn * 0.07, 0); this.clear(o, t, t.l / 2, t.w / 2, dt); sh(q, t.w * 1.55, t.l * 1.35, q.h);
+        const q = T.pos(t.s, t.x, 0, this.q); o.position.set(q.x, q.y, q.z); o.rotation.order = 'YXZ'; if (t.block) { o.rotation.set(0, -q.h + Math.PI / 2 + (t.id.length % 2 ? 0.12 : -0.1), 0); sh(q, t.w * 1.25, 2.9, q.h); const red = (this.t * 1.6 + t.x) % 1 < 0.5; if (t.s > p.s - 20) light(q, red ? 0.1 : -0.1, 2.05, red ? -0.35 : 0.35, q.h, 4.4, red ? 1 : 0.15, red ? 0.1 : 0.35, red ? 0.08 : 1); continue; }
+        o.rotation.set(Math.atan(q.slope), -q.h - t.turn * 0.07, 0); this.clear(o, t, t.l / 2, t.w / 2, dt); sh(q, t.w * 1.55, t.l * 1.35, q.h);
         if (night && t.s < p.s + 260) for (const x of [-0.42, 0.42]) light(q, x * t.w, 0.75, t.l / 2 + 0.06, q.h, 1.7, 1, 0.1, 0.05);
         if (t.turn && blink) light(q, t.turn * t.w * 0.46, 0.72, t.l / 2 + 0.1, q.h, 2.6, 1, 0.55, 0.05);
       }
       for (const [id, o] of this.live) if (!seen.has(id)) { this.give(o); this.live.delete(id); }
       for (const d of this.drawn) { const z = d.it.s - p.s, on = z > -12 && z < 230 && !(d.it.hit && (d.it.type === 'coin' || d.it.type === 'vada')); d.o.visible = on; if (on && (d.it.type === 'coin' || d.it.type === 'vada')) { d.o.rotation.y = this.t * 2.6 + d.it.s * 0.2; d.o.position.y = d.y + Math.sin(this.t * 3 + d.it.s) * 0.07; } if (on && night && d.it.type === 'barricade' && blink) light(d.o.position, 0, 1.15, 0, 0, 2.4, 1, 0.4, 0.08); }
     } else if (this.me) {
-      const p = { s: T.route.view[0], x: 0, v: 0, vx: 0 }; this.ride(this.me, p, dt); this.me.visible = true; sh(this.track.pos(p.s, p.x, 0, this.q), 1.0, 2.7, this.q.h); if (night) light(this.me.position, 0, 0.95, 0.9, this.q.h, 1.3, 1, 0.12, 0.06);
+      const p = { s: T.route.view[0], x: 0, v: 0, vx: 0 }; this.ride(this.me, p, dt); this.me.visible = true; const c = this.me.userData.o, q = this.track.pos(p.s, p.x, 0, this.q); sh(q, c ? c.W * 1.45 : 1.0, c ? c.L * 1.3 : 2.7, q.h); if (night) { if (c) this.tail(this.me, q.h, light); else light(this.me.position, 0, 0.95, 0.9, q.h, 1.3, 1, 0.12, 0.06); }
     }
 
     const here = race ? race.player.s : T.route.view[0];
@@ -210,16 +233,16 @@ export class View {
   camera(dt) {
     const { cam, track: T, race } = this, q = this.q; let fov = 58;
     if (!race) {
-      const [s, angle] = T.route.view, g = this.mode === 'garage', a = g ? this.t * 0.35 + 2.2 : angle + Math.sin(this.t * 0.16) * 0.16, d = g ? 3.7 : 4.6, p = T.pos(s, 0, 0, q), h = p.h;
-      this.at.set(p.x + (Math.cos(h) * Math.sin(a) - Math.sin(h) * Math.cos(a)) * d, p.y + (g ? 1.25 : 1.35), p.z + (Math.sin(h) * Math.sin(a) + Math.cos(h) * Math.cos(a)) * d); this.aim.set(p.x, p.y + (g ? 0.72 : 1.0), p.z);
+      const [s, angle] = T.route.view, g = this.mode === 'garage', a = g ? this.t * 0.35 + 2.2 : angle + Math.sin(this.t * 0.16) * 0.16, car = !!this.me?.userData.car, d = (g ? 3.7 : 4.6) * (car ? 1.62 : 1), p = T.pos(s, 0, 0, q), h = p.h;
+      this.at.set(p.x + (Math.cos(h) * Math.sin(a) - Math.sin(h) * Math.cos(a)) * d, p.y + (g ? 1.25 : 1.35) + (car ? 0.75 : 0), p.z + (Math.sin(h) * Math.sin(a) + Math.cos(h) * Math.cos(a)) * d); this.aim.set(p.x, p.y + (g ? 0.72 : 1.0), p.z);
       if (!g) this.aim.addScaledVector(V.set(Math.sin(h), 0, -Math.cos(h)), 1.2);
       cam.position.copy(this.at); cam.up.set(0, 1, 0); cam.lookAt(this.aim); this.fov = g ? 50 : 60; this.frame(this.fov); return;
     }
-    const p = race.player, u = p.v / 45, tall = this.w / this.h < 0.8, far = (tall ? 5.0 : 4.4) + u * 0.5 + (p.boosting ? 0.5 : 0), high = (tall ? 2.35 : 2.0) + u * 0.12;
+    const p = race.player, u = p.v / 45, tall = this.w / this.h < 0.8, car = race.car, far = (tall ? 5.0 : 4.4) + u * 0.5 + (p.boosting ? 0.5 : 0) + (car ? 1.9 : 0), high = (tall ? 2.35 : 2.0) + u * 0.12 + (car ? 0.55 : 0);
     this.sway = damp(this.sway, p.x, 7, dt); this.shake = calm.matches ? 0 : damp(this.shake, p.shake, 14, dt);
     const a = T.pos(p.s - far, this.sway * 0.93, high, q); this.at.set(a.x, a.y, a.z); const b = T.pos(p.s + 13, this.sway * 0.86, tall ? 0.7 : 0.95, q); this.aim.set(b.x, b.y, b.z); const k = b.k * p.v * p.v;
     if (race.phase === 'countdown') { /* swing from your headlight round to the chase view */
-      const t = Math.max(0, Math.min(1, race.count / 3)), e = t * t * (3 - 2 * t), turn = e * 2.5, r = lerp(far, 4.3, e);
+      const t = Math.max(0, Math.min(1, race.count / 3)), e = t * t * (3 - 2 * t), turn = e * 2.5, r = lerp(far, car ? 6.4 : 4.3, e);
       const c = T.pos(p.s - Math.cos(turn) * r, this.sway + Math.sin(turn) * r * 0.8, lerp(high, 1.2, e), q); this.at.set(c.x, c.y, c.z);
       const f = T.pos(p.s + 13 * (1 - Math.min(1, e * 2.4)), this.sway * 0.9, tall ? 0.8 : 0.95, q); this.aim.set(f.x, f.y, f.z);
     }

@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <title>Mumbai Raftaar</title>
-<meta name="claude:search" content="Mumbai Raftaar is a 3D motorbike racing game for phones, set on thirteen roads from Marine Drive to the Samruddhi Mahamarg. The player races five rival riders through live traffic of taxis, autos and buses, wins stars and coins, and unlocks roads and bikes. There is an endless ride and a new race every day, and friends challenge each other by link. Low-poly scenes with red and yellow bus-board styling. An arcade traffic racer.">
+<meta name="claude:search" content="Mumbai Raftaar is a 3D bike and car racing game for phones, set on thirteen roads from Marine Drive to the Samruddhi Mahamarg and five more for cars. The player races five rival riders through live traffic of taxis, autos and buses, wins stars and coins, and unlocks roads, bikes and cars. Cars can also drift, run from the police and race laps. There is an endless ride and a new race every day, and friends challenge each other by link. Low-poly scenes with red and yellow bus-board styling. An arcade traffic racer.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="description" content="Race a motorbike through Mumbai traffic. Free, and it plays right in your browser.">
+<meta name="description" content="Race bikes and cars through Mumbai traffic. Free, and it plays right in your browser.">
 <!-- The card a chat app shows when the link is shared. These need the full address: change it here if the site moves. -->
 <meta property="og:type" content="website">
 <meta property="og:title" content="Mumbai Raftaar">
-<meta property="og:description" content="Race a motorbike through Mumbai traffic. Free, and it plays right in your browser.">
+<meta property="og:description" content="Race bikes and cars through Mumbai traffic. Free, and it plays right in your browser.">
 <meta property="og:url" content="https://rohitp020321-create.github.io/Mumbai-raftaar/">
 <meta property="og:image" content="https://rohitp020321-create.github.io/Mumbai-raftaar/docs/share.jpg">
 <meta property="og:image:width" content="1200">
@@ -29,7 +29,8 @@
 
 <header data-view="home" class="logo" hidden><h1><span lang="mr">मुंबई</span> Raftaar</h1><div class="purses"><p class="purse"><i class="coin"></i><b id="coins">0</b></p><p class="purse" aria-label="Stars won"><svg class="star" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.6 2.9 6 6.6.9-4.8 4.6 1.2 6.5-5.9-3.2-5.9 3.2 1.2-6.5-4.8-4.6 6.6-.9z"/></svg><b id="stars">0</b></p></div></header>
 <main id="home" class="panel" data-view="home" hidden>
-  <div id="modes" class="seg" role="group" aria-label="Ways to ride"><button data-mode="race">Race</button><button data-mode="endless">Endless</button><button data-mode="daily">Daily</button></div>
+  <div id="kind" class="seg" role="group" aria-label="Bike or car"><button data-kind="bike">Bike</button><button data-kind="car">Car</button></div>
+  <div id="modes" class="seg" role="group" aria-label="Ways to ride"><button data-mode="race">Race</button><button data-mode="chase">Chase</button><button data-mode="drift">Drift</button><button data-mode="laps">Laps</button><button data-mode="endless">Endless</button><button data-mode="daily">Daily</button></div>
   <div class="pick">
     <button id="prev" class="arrow" aria-label="Previous route"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button>
     <div><p id="r-count"></p><p id="r-local" class="local" lang="mr"></p><h2 id="r-name"></h2></div>
@@ -46,9 +47,9 @@
 <header data-view="garage" class="logo" hidden><button id="b-back">Back</button><p class="purse"><i class="coin"></i><b id="coins2">0</b></p></header>
 <section class="panel" data-view="garage" hidden>
   <div class="pick">
-    <button id="b-prev" class="arrow" aria-label="Previous bike"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button>
+    <button id="b-prev" class="arrow" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button>
     <div><p id="b-count"></p><h2 id="b-name"></h2></div>
-    <button id="b-next" class="arrow" aria-label="Next bike"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button>
+    <button id="b-next" class="arrow" aria-label="Next"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button>
   </div>
   <p id="b-blurb" class="line"></p><ul id="b-stats"></ul><div id="b-paint" role="group" aria-label="Paint"></div><p id="b-hint"></p>
   <div class="acts"><button id="b-act" class="go"></button></div>
@@ -63,7 +64,7 @@
   <div id="pad" data-dir="" role="group" aria-label="Steer"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></div>
   <div class="thumbs"><button id="brake">Brake</button><button id="boost"><span>Boost</span><i><b id="fuel"></b></i></button></div>
 </section>
-<section id="pause" class="sheet" role="dialog" aria-label="Paused" hidden><div><h2>Chai break</h2><button id="resume" class="go">Keep riding</button><button id="again2">Start again</button><button id="quit">Quit race</button></div></section>
+<section id="pause" class="sheet" role="dialog" aria-label="Paused" hidden><div><h2>Chai break</h2><button id="resume" class="go">Keep going</button><button id="again2">Start again</button><button id="quit">Quit race</button></div></section>
 
 <section data-view="end" class="sheet end" hidden><div>
   <div class="col"><h2 id="e-place"></h2><p id="e-route"></p><p id="e-duel"></p><ul id="e-stars" class="stars" aria-label="Stars on this road"></ul></div>

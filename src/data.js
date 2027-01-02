@@ -17,6 +17,22 @@ export const BIKES = [
     blurb: 'Full fairing, full speed. Not for the highway at 9 am.' },
 ];
 
+/* Cars: l and w are metres, a bike is 2.0 by 0.7. look: the shape to build in models.js. All invented, no real makes.
+   Kept out of BIKES, because the daily race draws from that list. */
+export const CARS = [
+  { id: 'padmini', car: true, name: 'Rani 1100', kind: 'car', look: 'classic', price: 0, top: 38, acc: 7.6, grip: 0.84, l: 4.0, w: 1.6,
+    blurb: 'Grandfather\'s sedan. Slow, proud, still starts first time.' },
+  { id: 'chhotu', car: true, name: 'Chhotu 800', kind: 'car', look: 'hatch', price: 3000, top: 42, acc: 9, grip: 0.96, l: 3.5, w: 1.5,
+    blurb: 'Tiny hatchback. Fits where the others do not.' },
+  { id: 'sherpa', car: true, name: 'Sherpa 4x4', kind: 'car', look: 'jeep', price: 7000, top: 45, acc: 9.8, grip: 0.9, l: 3.9, w: 1.75, tough: true,
+    blurb: 'Open jeep for ghats. Potholes are its problem to enjoy.' },
+  { id: 'tashan', car: true, name: 'Tashan RS', kind: 'car', look: 'tuner', price: 14000, top: 51, acc: 12, grip: 1.06, l: 4.3, w: 1.75,
+    blurb: 'Body kit, big wing, neon underneath.' },
+  { id: 'bijli', car: true, name: 'Bijli V12', kind: 'car', look: 'super', price: 30000, top: 58, acc: 14.5, grip: 1.1, l: 4.4, w: 1.9,
+    blurb: 'Low, wide, very fast. Mind the speed breakers.' },
+];
+export const VEHICLES = [...BIKES, ...CARS];
+
 /* The first six are free. The rest are won: need is [what, how much], counted in modes.js. */
 export const PAINTS = ['#d9252a', '#f6b90f', '#1666c5', '#12924f', '#f2f0ea', '#24262b',
   { name: 'Kaali-peeli', c: '#17181b', accent: '#ffc21a', need: ['stars', 12] },
@@ -31,6 +47,12 @@ export const RIVALS = [
   { name: 'Munna', paint: '#12924f', jacket: '#c9581c', helmet: '#24262b', kind: 'commuter' },
   { name: 'Jenny', paint: '#f28a1a', jacket: '#205a66', helmet: '#f6b90f', kind: 'classic' },
   { name: 'Vicky', paint: '#7a3fc0', jacket: '#24262b', helmet: '#d9252a', kind: 'sport' },
+];
+
+/* The same five, in cars. */
+export const CAR_RIVALS = [
+  { name: 'Bunty', paint: '#1666c5', accent: '#f2f0ea', look: 'hatch' }, { name: 'Pinky', paint: '#e0408a', accent: '#fff4ee', look: 'super' }, { name: 'Munna', paint: '#12924f', accent: '#d8c49f', look: 'jeep' },
+  { name: 'Jenny', paint: '#f28a1a', accent: '#fff8ea', look: 'classic' }, { name: 'Vicky', paint: '#7a3fc0', accent: '#39e6ff', look: 'tuner' },
 ];
 
 export const ROUTES = [
@@ -203,3 +225,70 @@ export const ROUTES = [
 ];
 
 export const routeLength = r => r.sections.reduce((a, s) => a + s.len, 0);
+
+/* Roads only cars race on. They are not in ROUTES, so the daily race and Endless Ride never pick them.
+   style: drift is a run from one end to the other, laps goes round a closed road. */
+export const TRACKS = [
+  {
+    id: 'bkc', style: 'drift', view: [130, 0.5], name: 'BKC by Night', local: 'बीकेसी रात्री', area: 'Bandra East', plate: 'MH 02',
+    from: 'Bandra Kurla Complex', to: 'Kurla', mood: 'Glass towers, neon',
+    pace: 36.5, prize: 2000, star: { time: 60, dare: ['drift', 1400] }, lanes: 4, oncoming: false, gap: 60, mix: { hatch: 1 }, potholes: 0, barricades: 0,
+    sections: [
+      { len: 260 }, { len: 170, turn: 78 }, { len: 200 }, { len: 180, turn: -84 }, { len: 120 }, { len: 150, turn: -52 }, { len: 220 }, { len: 190, turn: 96 }, { len: 140 },
+      { len: 130, turn: -48 }, { len: 130, turn: 52 }, { len: 220 }, { len: 180, turn: -88 }, { len: 180 }, { len: 160, turn: 66 }, { len: 300 },
+    ],
+    places: [[60, 'BKC', 'बीकेसी'], [1000, 'MMRDA Grounds', 'एमएमआरडीए मैदान'], [1900, 'Bharat Nagar', 'भारत नगर'], [2900, 'Kurla', 'कुर्ला']],
+  },
+  {
+    id: 'malabar', style: 'drift', view: [820, -0.5], name: 'Malabar Hill', local: 'मलबार हिल', area: 'Mumbai', plate: 'MH 01',
+    from: 'Girgaon Chowpatty', to: 'Hanging Gardens', mood: 'Dusk, hill bends over the sea',
+    pace: 39.5, prize: 3000, star: { time: 58, dare: ['drift', 1800] }, lanes: 3, oncoming: false, gap: 60, mix: { hatch: 1 }, potholes: 0, barricades: 0,
+    sections: [
+      { len: 260 }, { len: 180, turn: -70, rise: 3 }, { len: 120, rise: 3 }, { len: 200, turn: 104, rise: 4 }, { len: 130, rise: 3 }, { len: 190, turn: -96, rise: 4 }, { len: 110 }, { len: 150, turn: 62, rise: 3 },
+      { len: 150, turn: -58, rise: 2 }, { len: 180, rise: 4 }, { len: 210, turn: 108, rise: 4 }, { len: 120, rise: 2 }, { len: 200, turn: -100, rise: 3 }, { len: 140 }, { len: 150, turn: 50, rise: 2 }, { len: 300 },
+    ],
+    places: [[60, 'Girgaon Chowpatty', 'गिरगाव चौपाटी'], [700, 'Walkeshwar', 'वाळकेश्वर'], [1500, 'Teen Batti', 'तीन बत्ती'], [2590, 'Hanging Gardens', 'हँगिंग गार्डन']],
+  },
+  {
+    id: 'aarey', style: 'drift', view: [640, 0.5], name: 'Aarey Rally', local: 'आरे रॅली', area: 'Goregaon', plate: 'MH 47', rough: true,
+    from: 'Aarey Colony', to: 'Film City', mood: 'Mud road, misty forest',
+    pace: 38, prize: 2600, star: { time: 64, dare: ['drift', 2400] }, lanes: 3, oncoming: false, gap: 60, mix: { hatch: 1 }, potholes: 0.5, barricades: 0,
+    sections: [
+      { len: 240 }, { len: 160, turn: 64, rise: 3 }, { len: 150, turn: -70 }, { len: 140, rise: -3 }, { len: 180, turn: -88, rise: 3 }, { len: 110 }, { len: 180, turn: 92, rise: 4 }, { len: 160, rise: -4 }, { len: 130, turn: 48 },
+      { len: 130, turn: -52, rise: 3 }, { len: 200, rise: -2 }, { len: 180, turn: -80, rise: 2 }, { len: 150, turn: 74, rise: -3 }, { len: 180 }, { len: 150, turn: 56, rise: 3 }, { len: 150, turn: -60 }, { len: 280 },
+    ],
+    places: [[60, 'Aarey Colony', 'आरे कॉलनी'], [950, 'Picnic Point', 'पिकनिक पॉइंट'], [1750, 'Chhota Kashmir', 'छोटा काश्मीर'], [2770, 'Film City', 'फिल्म सिटी']],
+  },
+  {
+    id: 'oval', style: 'laps', loop: true, laps: 3, view: [40, 0.5], name: 'Oval Circuit', local: 'ओव्हल मैदान', area: 'Churchgate', plate: 'MH 01',
+    from: 'Three laps', to: 'of 1.8 km', mood: 'Sunday morning, cricket on',
+    pace: 42, prize: 3400, star: { time: 106, dare: ['drift', 3600] }, lanes: 4, oncoming: false, gap: 60, mix: { hatch: 1 }, potholes: 0, barricades: 0,
+    sections: [
+      { len: 260 }, { len: 110, turn: 92 }, { len: 170 }, { len: 100, turn: -50 }, { len: 110, turn: 72 }, { len: 95 }, { len: 120, turn: 104 }, { len: 300 }, { len: 90, turn: 60 },
+      { len: 80, turn: -46 }, { len: 150 }, { len: 120, turn: 128 }, { len: 100 },
+    ],
+    places: [[60, 'Churchgate', 'चर्चगेट'], [520, 'Oval Maidan', 'ओव्हल मैदान'], [1100, 'High Court', 'उच्च न्यायालय'], [1500, 'Cooperage', 'कूपरेज'], [1800, 'Churchgate', 'चर्चगेट']],
+  },
+  {
+    id: 'course', style: 'laps', loop: true, laps: 2, view: [90, 0.5], name: 'Mahalaxmi Circuit', local: 'महालक्ष्मी रेसकोर्स', area: 'Mahalaxmi', plate: 'MH 01',
+    from: 'Two laps', to: 'of 2.5 km', mood: 'Bright day, full stands',
+    pace: 46, prize: 4600, star: { time: 100, dare: ['drift', 3500] }, lanes: 4, oncoming: false, gap: 60, mix: { hatch: 1 }, potholes: 0, barricades: 0,
+    sections: [
+      { len: 470 }, { len: 220, turn: 78 }, { len: 265 }, { len: 170, turn: 118 }, { len: 130 }, { len: 120, turn: -62 }, { len: 120, turn: 58 }, { len: 240 }, { len: 150, turn: 70 },
+      { len: 120 }, { len: 160, turn: -58 }, { len: 200, turn: 156 }, { len: 160 },
+    ],
+    places: [[60, 'Grandstand', 'ग्रँडस्टँड'], [900, 'Haji Ali', 'हाजी अली'], [1700, 'Worli', 'वरळी'], [2500, 'Grandstand', 'ग्रँडस्टँड']],
+  },
+];
+
+/* Cars earn their own stars on the thirteen roads, one set racing and one running from the police. Checked against bot drivers. */
+const CAR_STARS = {
+  marine: [64, ['near', 10], 60, ['dodge', 5]], palm: [73, ['vada', 5], 66, ['dodge', 5]], sobo: [68, ['combo', 3], 61, ['dodge', 4]], sealink: [80, ['shaken', 1], 66, ['shaken', 2]], ghodbunder: [85, ['vada', 5], 68, ['dodge', 5]],
+  weh: [99, ['crash'], 67, ['shaken', 3]], bandra: [86, ['holes'], 69, ['dodge', 5]], coastal: [88, ['top', 240], 65, ['shaken', 3]], nh48: [100, ['big', 12], 67, ['dodge', 6]], konkan: [103, ['coins', 55], 69, ['dodge', 5]],
+  ghat: [91, ['near', 15], 73, ['dodge', 5]], atal: [117, ['combo', 4], 65, ['shaken', 3]], samruddhi: [128, ['near', 28], 64, ['dodge', 6]],
+};
+/* Everything there is to win in a car: { key, style, route, star, prize }. key is what it is saved under. */
+export const CAR_EVENTS = [
+  ...ROUTES.flatMap(route => { const [t, d, t2, d2] = CAR_STARS[route.id]; return [{ key: route.id, style: '', route, star: { time: t, dare: d }, prize: route.prize }, { key: `chase:${route.id}`, style: 'chase', route, star: { time: t2, dare: d2 }, prize: Math.round(route.prize * 1.2 / 100) * 100 }]; }),
+  ...TRACKS.map(route => ({ key: route.id, style: route.style, route, star: route.star, prize: route.prize })),
+];

@@ -26,11 +26,11 @@ export function startEngine(kind) {
   if (!ctx) return; stopEngine();
   const low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 500; low.Q.value = 2;
   const vol = gain(0, out); low.connect(vol);
-  const oscs = [['sawtooth', 1, 0.34], ['square', 0.5, 0.3], ['sawtooth', 2.01, kind === 'sport' ? 0.22 : 0.08]].map(([type, m, v]) => { const o = ctx.createOscillator(); o.type = type; o.connect(gain(v, low)); o.start(); return [o, m]; });
+  const oscs = [['sawtooth', 1, 0.34], ['square', 0.5, 0.3], ['sawtooth', 2.01, ['sport', 'tuner', 'super'].includes(kind) ? 0.22 : 0.08]].map(([type, m, v]) => { const o = ctx.createOscillator(); o.type = type; o.connect(gain(v, low)); o.start(); return [o, m]; });
   /* thump: slow for the classic single, fast for the rest */
   const lfo = ctx.createOscillator(), depth = gain(kind === 'classic' ? 0.09 : 0.03, vol.gain); lfo.connect(depth); lfo.start();
   const w = noise(), wf = ctx.createBiquadFilter(); wf.type = 'bandpass'; wf.frequency.value = 700; wf.Q.value = 0.5; const wv = gain(0, out); w.connect(wf); wf.connect(wv); w.start();
-  engine = { oscs, low, vol, lfo, w, wf, wv, base: { commuter: 58, street: 62, classic: 40, sport: 78 }[kind], gear: 0 };
+  engine = { oscs, low, vol, lfo, w, wf, wv, base: { commuter: 58, street: 62, classic: 40, sport: 78, hatch: 66, jeep: 44, tuner: 84, super: 94 }[kind], gear: 0 };
 }
 /* Two-tone police siren. near: 0 is silent, 1 is right behind you. */
 let siren;
@@ -40,7 +40,14 @@ export function sirenAt(near) {
   if (!siren) { const vol = gain(0, out), low = ctx.createBiquadFilter(), o = ctx.createOscillator(), l = ctx.createOscillator(); low.type = 'lowpass'; low.frequency.value = 1500; low.connect(vol); o.type = 'square'; o.frequency.value = 780; l.type = 'square'; l.frequency.value = 1.1; l.connect(gain(150, o.frequency)); o.connect(low); o.start(); l.start(); siren = { o, l, vol }; }
   siren.vol.gain.setTargetAtTime(0.02 + 0.075 * near * near, t, 0.12);
 }
-export function stopEngine() { sirenAt(0); if (!engine) return; const e = engine; engine = null; e.vol.gain.setTargetAtTime(0, ctx.currentTime, 0.08); e.wv.gain.setTargetAtTime(0, ctx.currentTime, 0.08); setTimeout(() => { for (const [o] of e.oscs) o.stop(); e.lfo.stop(); e.w.stop(); }, 500); }
+/* Tyres crying in a drift. a: 0 is silent. */
+let skid;
+export function skidAt(a) {
+  if (!ctx || (!skid && a <= 0)) return; const t = ctx.currentTime;
+  if (!skid) { const n = noise(), f = ctx.createBiquadFilter(), v = gain(0, out); f.type = 'bandpass'; f.frequency.value = 1150; f.Q.value = 7; n.connect(f); f.connect(v); n.start(); skid = { n, f, v }; }
+  skid.v.gain.setTargetAtTime(a * 0.34, t, 0.06); skid.f.frequency.setTargetAtTime(950 + a * 420, t, 0.1);
+}
+export function stopEngine() { sirenAt(0); if (skid) { const s = skid; skid = null; s.v.gain.setTargetAtTime(0, ctx.currentTime, 0.05); setTimeout(() => s.n.stop(), 400); } if (!engine) return; const e = engine; engine = null; e.vol.gain.setTargetAtTime(0, ctx.currentTime, 0.08); e.wv.gain.setTargetAtTime(0, ctx.currentTime, 0.08); setTimeout(() => { for (const [o] of e.oscs) o.stop(); e.lfo.stop(); e.w.stop(); }, 500); }
 export function engineAt(v, top, boost, alive) {
   if (!engine) return; const e = engine, t = ctx.currentTime, u = Math.min(1.25, v / top), g = [0, 0.16, 0.32, 0.52, 0.76];
   let k = 0; while (k < 4 && u > g[k + 1]) k++; const span = (g[k + 1] || 1.15) - g[k], rpm = 0.42 + 0.58 * Math.min(1.1, (u - g[k]) / span) + (k === 0 ? 0 : 0.12), f = e.base * (0.7 + rpm * 1.5) * (boost ? 1.12 : 1);

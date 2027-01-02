@@ -2,14 +2,15 @@
 import * as THREE from '../vendor/three.js';
 import { Geo, paint, mixc, AIR } from './geo.js';
 import { ROADS, SKIES } from './roads.js';
+import { CIRCUITS, CIRCUIT_SKIES } from './tracks.js';
 import { PRE, POST, STEP } from './track.js';
 import { rng } from './sim.js';
-import { facades, road, sky, glowDot, signs, board, atlasTex, TILE } from './art.js';
+import { facades, road, dirt, sky, glowDot, signs, board, atlasTex, TILE } from './art.js';
 
 const BLOCK = 150, MED = 1.8;
 
 export const ENV = {
-  ...SKIES,
+  ...SKIES, ...CIRCUIT_SKIES,
   marine: {
     sky: { seed: 4, stars: true, sky: [[0, '#070c22'], [0.5, '#12264d'], [0.76, '#2f4a78'], [0.9, '#8a5f7c'], [1, '#e8875a']], haze: '#c97a5c',
       sun: { az: -78, el: -1, spread: 420, glow: 'rgba(255,170,90,.75)', r: 0, disc: '#fff' }, clouds: { n: 14, spread: 230, light: '#b0687a', dark: '#4a4670', alpha: 0.6 },
@@ -80,8 +81,9 @@ export class World {
     this.r = rng(route.id.split('').reduce((a, c) => a * 31 + c.charCodeAt(0), 7));
     this.HW = track.half; this.MX = this.HW + MED / 2;
     this.L = -this.HW; this.R = route.oncoming ? this.HW * 3 + MED : this.HW;
-    for (let s = -PRE; s < track.len + POST; s += BLOCK) this.blocks.push({ s, solid: new Geo(), sign: new Geo(true), pool: new Geo(true), fac: [0, 1, 2, 3].map(() => new Geo(true)) });
-    this.end = track.len + POST - 30;
+    this.start = track.loop ? 0 : -PRE; this.stop = track.loop ? track.len : track.len + POST;
+    for (let s = this.start; s < this.stop; s += BLOCK) this.blocks.push({ s, solid: new Geo(), sign: new Geo(true), pool: new Geo(true), fac: [0, 1, 2, 3].map(() => new Geo(true)) });
+    this.end = track.loop ? track.len : track.len + POST - 30;
 
     this.lights();
     this.roads();
@@ -92,7 +94,7 @@ export class World {
   }
 
   /* ---------- placing ---------- */
-  block(s) { return this.blocks[Math.max(0, Math.min(this.blocks.length - 1, Math.floor((s + PRE) / BLOCK)))]; }
+  block(s) { return this.blocks[Math.max(0, Math.min(this.blocks.length - 1, Math.floor(((this.track.loop ? ((s % this.track.len) + this.track.len) % this.track.len : s) - this.start) / BLOCK)))]; }
   put(s, x, y = 0, turn = 0) {
     const b = this.block(s), p = this.track.pos(s, x, y);
     if (this.flat) p.y = y + this.flat(s);
@@ -115,7 +117,7 @@ export class World {
       }
     }
   }
-  every(gap, f, s0 = -PRE + 20, s1 = this.end) { for (let s = s0, i = 0; s < s1; s += gap, i++) f(s, i); }
+  every(gap, f, s0 = this.start + 20, s1 = this.end) { for (let s = s0, i = 0; s < s1; s += gap, i++) f(s, i); }
 
   /* ---------- shared pieces ---------- */
   lights() {
@@ -157,15 +159,15 @@ export class World {
   }
 
   roads() {
-    const { track: T, route, HW } = this, n = Math.floor((this.end + PRE) / STEP);
-    const map = road(route.lanes, route.wet, Math.round(route.potholes * 9)), mat = paint({ map }, route.wet ? 'wet' : 'road');
+    const { track: T, route, HW } = this, n = Math.floor((this.end - this.start) / STEP);
+    const map = (route.rough ? dirt : road)(route.lanes, route.wet, Math.round(route.potholes * 9)), mat = paint({ map }, route.wet ? 'wet' : 'road');
     if (route.wet) { mat.emissive = new THREE.Color('#9fb0bd'); mat.emissiveIntensity = 0.05; }
     this.own.push(map, mat);
     for (const flip of route.oncoming ? [0, 1] : [0]) {
       for (let i0 = 0; i0 < n; i0 += 60) {
         const p = [], uv = [], nn = [], ix = [], m = Math.min(60, n - i0), q = {};
         for (let j = 0; j <= m; j++) {
-          const s = (i0 + j) * STEP - PRE, c = flip ? HW * 2 + MED : 0; T.at(s, q);
+          const s = (i0 + j) * STEP + this.start, c = flip ? HW * 2 + MED : 0; T.at(s, q);
           for (const e of [-1, 1]) {
             p.push(q.x + Math.cos(q.h) * (c + e * HW), q.y, q.z + Math.sin(q.h) * (c + e * HW));
             uv.push(flip ? (1 - e) / 2 : (1 + e) / 2, s / 9 * (flip ? -1 : 1)); nn.push(0, 1, 0);
@@ -180,17 +182,17 @@ export class World {
   }
   median(col = '#c9c4b6', plants = true) {
     const a = this.HW, b = a + MED, k = ['#f6c21a', '#1d1e22'];
-    this.strip(-PRE, this.end, [[a, 0, k], [a, 0.42, col], [b, 0.42, k], [b, 0]]);
+    this.strip(this.start, this.end, [[a, 0, k], [a, 0.42, col], [b, 0.42, k], [b, 0]]);
     if (plants) this.every(6.5, s => {
       const g = this.put(s, this.MX, 0.42).solid, c = LEAF[(this.r() * 4) | 0];
       g.ball(0, 0.32, 0, 1.1, 0.8, 1.5, c, { d: 0, shade: 0.4 }); if (this.r() < 0.4) g.ball(0.1, 0.66, 0.2, 0.4, 0.3, 0.4, this.r() < 0.5 ? '#e0408a' : '#f28a1a', { d: 0 });
     });
   }
-  kerb(side, w, col, s0 = -PRE, s1 = this.end) {
+  kerb(side, w, col, s0 = this.start, s1 = this.end) {
     const x = side < 0 ? this.L : this.R, k = ['#f3efe4', '#2a2b2f'];
     this.strip(s0, s1, [[x, 0, k], [x, 0.2, col], [x + side * w, 0.2, col], [x + side * w, -0.05]]);
   }
-  land(side, x0, x1, col, y = -0.04) { const s = side; this.strip(-PRE, this.end, [[s * x0, y, col], [s * x1, y, null]], { step: 25 }); }
+  land(side, x0, x1, col, y = -0.04) { const s = side; this.strip(this.start, this.end, [[s * x0, y, col], [s * x1, y, null]], { step: 25 }); }
 
   tower(b, style, pts, h, tint, y0 = 0, cap = '#b9b1a2') {
     const g = b.fac[style], n = pts.length; let u = ((this.r() * 8) | 0) / 8; const v = ((this.r() * 8) | 0) / 8;
@@ -289,7 +291,7 @@ export class World {
   furniture() {
     const S = signs(), { track: T, route } = this;
     this.flat = null;
-    this.gantry(6, S.start, 10); this.gantry(T.len, S.finish, 10, 0.4); this.garland(6); this.garland(T.len);
+    if (T.loop) { this.gantry(6, S.finish, 10, 0.4); this.garland(6); } else { this.gantry(6, S.start, 10); this.gantry(T.len, S.finish, 10, 0.4); this.garland(6); this.garland(T.len); }
     for (const [s, en, mr] of route.places.slice(1, -1)) this.gantry(s - 30, board(en, mr), 6.6);
     /* chevrons on tight bends, on the outside */
     this.every(14, s => {
@@ -550,7 +552,7 @@ export class World {
   }
   dispose() { for (const o of this.own) o.dispose(); this.group.removeFromParent(); }
 }
-Object.assign(World.prototype, ROADS);
+Object.assign(World.prototype, ROADS, CIRCUITS);
 const SKINS = ['#9a6440', '#7d4e30', '#b57f55'];
 
 /* Round soft lights that keep a sane size at any distance. */
