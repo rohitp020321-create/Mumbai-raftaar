@@ -148,11 +148,15 @@ export class Stage {
       c0 = c1;
     }
   }
-  water() {
+  /* A picture of small waves that repeats without a seam. */
+  static waves() {
     const n = 128, d = new Uint8Array(n * n * 4), w = []; const r = rng(5); for (let i = 0; i < 26; i++) { const k = 1 + Math.floor(r() * r() * 11), a = (r() - 0.5) * 2.4 + 0.5; w.push([Math.round(Math.cos(a) * k) || 1, Math.round(Math.sin(a) * k), r() * 6.3, 1 / Math.pow(k, 1.15)]); }
     const H = new Float32Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let h = 0; for (const [a, b, c, m] of w) { const s = Math.sin((a * x + b * y) / n * 6.28318 + c); h += m * (1 - Math.abs(s)) * 1.4 + m * s * 0.3; } H[y * n + x] = h; }
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const q = (a, b) => H[((y + b + n) % n) * n + (x + a + n) % n], i = (y * n + x) * 4; d[i] = Math.max(0, Math.min(255, 128 + (q(-1, 0) - q(1, 0)) * 150)); d[i + 1] = Math.max(0, Math.min(255, 128 + (q(0, -1) - q(0, 1)) * 150)); d[i + 2] = Math.max(0, Math.min(255, 128 + (q(0, 0) - 2.9) * 60)); d[i + 3] = 255; }
-    const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; t.needsUpdate = true; this.keep(t);
+    const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; t.needsUpdate = true; return t;
+  }
+  water() {
+    const t = this.store.waves ||= Stage.waves();
     const g = new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2); g.setAttribute('tint', new THREE.BufferAttribute(new Uint8Array(16).fill(255), 4, true)); const m = this.keep(mat(SEA, { tN: { value: t } })), q = new THREE.Mesh(g, m); q.position.y = -3.2; q.renderOrder = 10; q.frustumCulled = false; this.sea = q; this.keep(g); this.group.add(q); q.layers.enable(2);
   }
   bake() {
@@ -167,6 +171,13 @@ export class Stage {
   herd(name, to, o = {}) { const g = this.store.street[name], l = to.map((d, i) => ({ geo: g[Math.min(i, g.length - 1)], to: d, shadow: i === 0 || i === 1 && o.long, cut: o.cut })); if (o.mirror) l.push({ geo: g[g.length - 1], to: o.mirror, mirror: true }); return new Herd(this, o.mat || this.mats.house, l); }
   /* Something built here once: a mesh of its own, standing at s, x. */
   plant(kit, m, near = true) { const o = new THREE.Mesh(this.keep(kit.build()), this.mats.house); o.applyMatrix4(m); o.castShadow = o.receiveShadow = true; if (near) o.layers.enable(2); this.group.add(o); this.tris += kit.i.length / 3; return o; }
+  /* One street lamp with its arm towards +x, or an arm each way. lite: fewer sides, for far away. */
+  post(two, lite) { const dark = [0.055, 0.058, 0.062], k = new Kit(), n = lite ? 4 : 8; k.kind = 5; k.pipe([[0, 0, 0], [0, 0.55, 0], [0, 0.6, 0], [0, 8.2, 0]], [0.15, 0.14, 0.095, 0.055], dark, n, false); for (const d of two ? [1, -1] : [1]) { k.pipe(Array.from({ length: lite ? 3 : 6 }, (_, i, m = lite ? 2 : 5) => [d * 2.0 * Math.sin(i / m * 1.45), 8.2 + 0.85 * (1 - Math.cos(i / m * 1.5)) * 1.05, 0]), 0.045, dark, lite ? 4 : 6); k.box(...(d > 0 ? [1.9, 2.75] : [-2.75, -1.9]), 8.98, 9.1, -0.15, 0.15, dark, { ao: [1, 1] }); k.kind = 4; const a = d > 0 ? 1.95 : -2.7; k.quad([a, 8.97, -0.12], [a + 0.75, 8.97, -0.12], [a + 0.75, 8.97, 0.12], [a, 8.97, 0.12], [1, 0.62, 0.28]); k.kind = 5; } return k.build(); }
+  /* A steel frame over the road from a to b with a board w by h metres in the middle. c: the board's place on the sheet of prints. */
+  frame(s, c, w, h, a, b) {
+    const k = new Kit(), y = 6.1, steel = [0.16, 0.17, 0.18]; k.kind = 5; for (const x of [a, b]) { k.pipe([[x, 0, 0], [x, 3, 0], [x, y + 1.25, 0]], 0.13, steel, 8); k.box(x - 0.28, x + 0.28, 0.1, 0.34, -0.28, 0.28, steel); } for (const q of [y, y + 1.1]) for (const z of [-0.28, 0.28]) k.pipe([[a, q, z], [(a + b) / 2, q, z], [b, q, z]], 0.05, steel, 5, false); const n = 11; for (let i = 0; i < n; i++) { const x0 = a + (b - a) * i / n, x1 = a + (b - a) * (i + 1) / n; for (const z of [-0.28, 0.28]) k.pipe([[x0, i % 2 ? y : y + 1.1, z], [x1, i % 2 ? y + 1.1 : y, z]], 0.028, steel, 4, false); k.pipe([[x0, y + 1.1, -0.28], [x1, y + 1.1, 0.28]], 0.024, steel, 4, false); }
+    const m = (a + b) / 2; k.kind = 2; k.box(m - w / 2 - 0.05, m + w / 2 + 0.05, y - 0.2, y - 0.1 + h, 0.34, 0.4, [0.2, 0.2, 0.2]); if (c) { const [u0, v0, u1, v1] = c; k.kind = 12; k.quad([m - w / 2, y - 0.15, 0.41], [m + w / 2, y - 0.15, 0.41], [m + w / 2, y - 0.15 + h, 0.41], [m - w / 2, y - 0.15 + h, 0.41], [1, 1, 1], 1, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]); } this.plant(k, this.spot(s, 0));
+  }
   halos() {
     if (!this.store.set.lit) return; const n = this.spots.length, a = new Float32Array(n * 4), b = new Float32Array(n * 4); this.spots.forEach((q, i) => { a.set(q.slice(0, 4), i * 4); b.set(q.slice(4, 8), i * 4); }); const g = this.keep(new THREE.InstancedBufferGeometry()); g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.setAttribute('spot', new THREE.InstancedBufferAttribute(a, 4)); g.setAttribute('hue', new THREE.InstancedBufferAttribute(b, 4)); g.instanceCount = n; const m = new THREE.Mesh(g, this.mats.halo); m.frustumCulled = false; m.renderOrder = 30; m.layers.enable(2); this.group.add(m);
   }

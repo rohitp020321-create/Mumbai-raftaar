@@ -1,0 +1,211 @@
+/* Every remade road but Marine Drive. The old recipes (world.js, roads.js, tracks.js) still say what stands where; here the pieces they ask for are made of better stuff. */
+import * as THREE from '../vendor/three.js';
+import { World, ENV } from './world.js';
+import { Geo, rgb, mixc } from './geo.js';
+import { atlasTex } from './art.js';
+import { G, mat } from './realgl.js';
+import { Kit, Herd, Stage, CHUNK, UP } from './realkit.js';
+import { LAND, LANDV, WALL, STEEL, ROADS, MUD, TUBE, POND, LEFT, LEFTV, FALL, ROADSIDE, MAXLAY, packGround, clouds } from './realland.js';
+import { PRE, POST, STEP } from './track.js';
+import { rng } from './sim.js';
+import { carLight } from './realcar.js';
+
+const MED = 1.8, BLOCK = 150, old = World.prototype, lum = c => c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722, clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+/* What a colour in an old recipe means on the ground. */
+const sort = c => { const [r, g, b] = c, M = Math.max(r, g, b), s = M ? (M - Math.min(r, g, b)) / M : 0, l = lum(c); return s < 0.22 ? l < 0.035 ? 'dark' : 'grey' : g >= r && g > b * 1.12 ? 'green' : b > r && b >= g * 0.9 ? 'blue' : r > g * 1.75 ? 'red' : l > 0.33 ? 'sand' : 'brown'; };
+const USUAL = { green: 0.21, brown: 0.19, red: 0.13, sand: 0.5, grey: 0.27, dark: 0.02, blue: 0.2 };
+
+/* How each road looks: its sky, and which photo stands for which kind of ground. */
+const BASE = { pave: 'paving', stone: 'cement', wall: 'panel', rock: 'rock', crag: 'moss', green: 'grass', wood: 'canopy', brown: 'dust', red: 'redmud', sand: 'sand', grey: 'cement', dark: 'tar', blue: 'cement', dry: [1.25, 1.08, 0.8], top: 'tar' };
+export const LOOKS = {
+  palm: { sky: 'sunrise', green: 'turf' },
+  sobo: { sky: 'gold', pave: 'flags', green: 'grass', brown: 'cement' },
+  sealink: { sky: 'noon', pave: 'panel' },
+  ghodbunder: { sky: 'lowcloud', pave: 'blocks', green: 'lawn', brown: 'redmud' },
+  weh: { sky: 'monsoon', pave: 'blocks', green: 'lawn', brown: 'redmud' },
+  bandra: { sky: 'pink', pave: 'paving', green: 'turf' },
+  coastal: { sky: 'sunday', pave: 'blocks', green: 'lawn' },
+  nh48: { sky: 'hot', pave: 'cement', green: 'grass', brown: 'dust', top: 'concrete' },
+  konkan: { sky: 'rainclear', pave: 'redmud', green: 'lawn', brown: 'redmud' },
+  ghat: { sky: 'mist', pave: 'cement', green: 'lawn', rock: 'cliff', brown: 'redmud' },
+  atal: { sky: 'blue', pave: 'panel', green: 'turf' },
+  samruddhi: { sky: 'storm', pave: 'cement', green: 'grass', brown: 'stony', top: 'concrete' },
+  bkc: { sky: 'night', pave: 'blocks', green: 'lawn', brown: 'cement' },
+  malabar: { sky: 'dusk', pave: 'flags', green: 'turf' },
+  aarey: { sky: 'forest', pave: 'redmud', green: 'lawn', brown: 'redmud', top: 'mud' },
+  oval: { sky: 'sunday', pave: 'flags', green: 'lawn', brown: 'dust' },
+  course: { sky: 'sunday', pave: 'blocks', green: 'lawn', brown: 'dust' },
+};
+
+/* One stretch's leftover shapes. Flat pieces laid straight into the world are ground, and go to the ground builder. */
+class Patch extends Geo {
+  constructor(world, s) { super(); this.world = world; this.s = s; }
+  quad(a, b, c, d, col, glow = 0, uv) { const e = this.base.elements; if (!glow && e[0] === 1 && !e[12] && !e[13] && !e[14]) this.world.tile(this.s, a, b, c, d, rgb(col), this.shine); else super.quad(a, b, c, d, col, glow, uv); }
+}
+/* One stretch's walls and small built things, placed like the old shapes. */
+class Lot extends Kit {
+  constructor() { super(); this.base = new THREE.Matrix4(); }
+  at(p, h = 0) { this.base.makeRotationY(-h).setPosition(p.x, p.y, p.z); return this; }
+  v(p, n, u, w, t, ao) { const e = this.base.elements; return super.v([e[0] * p[0] + e[4] * p[1] + e[8] * p[2] + e[12], e[1] * p[0] + e[5] * p[1] + e[9] * p[2] + e[13], e[2] * p[0] + e[6] * p[1] + e[10] * p[2] + e[14]], [e[0] * n[0] + e[4] * n[1] + e[8] * n[2], e[1] * n[0] + e[5] * n[1] + e[9] * n[2], e[2] * n[0] + e[6] * n[1] + e[10] * n[2]], u, w, t, ao); }
+}
+
+export class RealRoad extends Stage {
+  constructor(track, store, sky) {
+    super(); const route = track.route, loop = track.loop, HW = track.half, two = !!route.oncoming; Object.assign(this, { track, route, store, sky, env: ENV[route.id], look: { ...BASE, ...LOOKS[route.id] }, group: new THREE.Group(), blocks: [], own: [], movers: [], herds: [], spots: [], halos: [], sheets: new Map(), flock: new Map(), patches: [], layers: [], posts: [], tunnels: [], tris: 0, dim: 0, HW, MX: HW + MED / 2, L: -HW, R: two ? HW * 3 + MED : HW, start: loop ? 0 : -PRE, stop: loop ? track.len : track.len + POST, end: loop ? track.len : track.len + POST - 30 });
+    const seed = route.id.split('').reduce((a, c) => a * 31 + c.charCodeAt(0), 7); this.r = rng(seed); this.q = rng(seed + 1); for (let s = this.start; s < this.stop; s += BLOCK) this.blocks.push({ s, solid: new Patch(this, s), sign: new Geo(true), lot: new Lot(), pool: new Geo(true), fac: [0, 1, 2, 3].map(() => new Geo(true)) });
+    this.trace(); this.lights(); this.surfaces(); this[route.id](); this.furniture(); this.flat = null; this.extras?.[route.id]?.call(this); this.roads(); if (this.env.sea) Stage.prototype.water.call(this); this.bake(); for (const h of this.flock.values()) if (h.at.length) h.done(); Stage.prototype.halos.call(this);
+    const b = this.tunnels.flat(); ROADSIDE.uBore.value.set(b[0] ?? 1e7, b[1] ?? -1e7, b[2] ?? 1e7, b[3] ?? -1e7);
+  }
+
+  /* ---------- where things are ---------- */
+  trace() { const T = this.track, n = Math.ceil((this.stop - this.start) / 5) + 1, w = this.way = { n, x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n), h: new Float32Array(n) }, q = {}; for (let i = 0; i < n; i++) { T.at(this.start + i * 5, q); w.x[i] = q.x; w.y[i] = q.y; w.z[i] = q.z; w.h[i] = q.h; } }
+  /* Metres along and across of a place in the world, searched for from a little before s. */
+  where(x, z, s, back = 60, ahead = 220) {
+    const w = this.way, c = Math.round((s - this.start) / 5), loop = this.track.loop, at = i => loop ? ((i % w.n) + w.n) % w.n : clamp(i, 0, w.n - 1); let best = 1e18, k = 0; const look = i => { const j = at(i), a = x - w.x[j], b = z - w.z[j], d = a * a + b * b; if (d < best) { best = d; k = i; } }; for (let i = c - back / 5; i <= c + ahead / 5; i += 3) look(i); for (let i = k - 2, e = k + 2; i <= e; i++) look(i);
+    const j = at(k), h = w.h[j], a = x - w.x[j], b = z - w.z[j]; return { s: this.start + j * 5 + a * Math.sin(h) - b * Math.cos(h), x: a * Math.cos(h) + b * Math.sin(h), y: w.y[j] };
+  }
+  block(s) { const { track: T } = this; return this.blocks[clamp(Math.floor(((T.loop ? ((s % T.len) + T.len) % T.len : s) - this.start) / BLOCK), 0, this.blocks.length - 1)]; }
+  put(s, x, y = 0, turn = 0) { const b = this.block(s), p = this.track.pos(s, x, y); if (this.flat) p.y = y + this.flat(s); for (const g of [b.solid, b.sign, b.lot, b.pool, ...b.fac]) g.at(p, p.h + turn); return b; }
+  /* A place relative to whatever the recipe is building just now. */
+  putAt(g, x = 0, y = 0, z = 0, turn = 0, size = 1) { return g.base.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(UP, turn), new THREE.Vector3(size, size, size))); }
+  every(gap, f, s0 = this.start + 20, s1 = this.end) { for (let s = s0, i = 0; s < s1; s += gap, i++) f(s, i); }
+  halo(b, x, y, z, size, col, k) { if (b.elements) super.halo(b, x, y, z, size, col, k); else super.halo(b.solid.base, x, y, z, size * 0.29, rgb(col).map(Math.sqrt), 1); }
+  many(name, to, o) { let h = this.flock.get(name); if (!h) this.flock.set(name, h = this.herd(name, to, o)); return h; }
+  layer(name) { let i = this.layers.indexOf(name); if (i < 0) { if (this.layers.length >= MAXLAY) return 0; i = this.layers.push(name) - 1; } return i; }
+  some(list) { return list[(this.q() * list.length) | 0]; }
+
+  /* ---------- materials ---------- */
+  surfaces() {
+    const t = this.store, v = x => ({ value: x }), wet = this.route.wet ? { WET: '' } : {}; this.fog = t.clouds ||= clouds(); this.side = { ...ROADSIDE, tV: v(this.fog) };
+    const left = (o, d = {}) => this.keep(mat(LEFT, { ...this.side, tC: v(t.plasterC), ...o }, { vert: LEFTV, set: { side: THREE.DoubleSide }, defines: d })); this.mats = { ...this.paints(t.prints), solid: left({}), sign: left({ tS: v(null) }, { SIGN: '' }) }; this.mats.body = this.mats.solid; this.wet = wet;
+  }
+  grounds() {
+    const t = this.store, v = x => ({ value: x }), { look, HW, MX, wet, side } = this, two = { set: { side: THREE.DoubleSide }, vert: LANDV, defines: wet }; if (!this.layers.length) this.layer('cement'); const P = packGround(this.layers, t.ground, t.earth); this.keep(P.c, P.n);
+    const stack = { ...side, tG: v(P.c), tN: v(P.n), uLay: v(P.lay), uMean: v(P.mean) }, rows = this.rows(), ways = { ...side, uRow: v(rows), uRoad: v(new THREE.Vector4(HW, MX * 2, this.route.oncoming ? MX : 1e6, 0)), uLanes: v(this.route.lanes), tA: v(t.asphalt), tW: v(t.wear), uEye: this.eye = v(new THREE.Vector3()), ...carLight };
+    Object.assign(this.mats, { land: this.keep(mat(LAND, { ...stack, uDry: v(new THREE.Vector3(...look.dry)) }, two)), wall: this.keep(mat(WALL, stack, two)), steel: this.keep(mat(STEEL, side, { ...two, defines: {} })), tube: this.keep(mat(TUBE, { ...side, tC: v(t.plasterC) }, { ...two, defines: {} })), pond: this.keep(mat(POND, { tN: v(this.ripple()) }, { ...two, defines: {} })), road: look.top === 'mud' ? this.keep(mat(MUD, { ...stack, uRoad: ways.uRoad, uTwo: v(new THREE.Vector2(this.layer('redmud'), this.layer(look.green))) }, { vert: LANDV })) : this.keep(mat(ROADS, ways, { vert: LANDV, defines: { ...wet, ...(look.top === 'concrete' ? { CONCRETE: '' } : {}) } })) });
+  }
+  ripple() { const t = this.store; return t.waves ||= Stage.waves(); }
+  /* Street lamps stand in rows. The road shader lights the four longest rows by itself, everything else gets its light here. */
+  rows() {
+    const R = new Map(); for (const p of this.posts) { const k = Math.round(p.a); if (p.a < this.L - 9 || p.a > this.R + 9) continue; if (!R.has(k)) R.set(k, []); R.get(k).push(p); } const out = [...R.values()].filter(l => l.length > 3).sort((a, b) => b.length - a.length).slice(0, 4).map(l => { const s = l.map(p => p.s).sort((a, b) => a - b), d = s.slice(1).map((x, i) => x - s[i]).sort((a, b) => a - b), gap = d[d.length >> 1]; return new THREE.Vector4(l[0].a, gap, s[0], 1); }); while (out.length < 4) out.push(new THREE.Vector4(0, 30, 0, 0)); return out;
+  }
+  lampAt() { const C = 30, grid = new Map(); for (const p of this.posts) { const k = `${Math.floor(p.x / C)},${Math.floor(p.z / C)}`; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(p); } return (x, z) => { let e = 0; const i = Math.floor(x / C), j = Math.floor(z / C); for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const p of grid.get(`${i + a},${j + b}`) || []) { const k = 70 / (70 + (p.x - x) ** 2 + (p.z - z) ** 2); e += k * k * k; } return e; }; }
+
+  /* ---------- ground ---------- */
+  tile(s, a, b, c, d, col, shine = 0) { this.patches.push({ s, q: [a, b, c, d], col, shine, plot: !!this.plot }); }
+  soil(col, up, off, plot) { const k = this.look, n = sort(col); if (plot) return n === 'green' ? 'paddy' : n === 'brown' || n === 'red' ? k.red : k.sand; if (n === 'green') return up < 0.5 ? k.crag : off > 30 ? k.wood : k.green; return up < 0.62 && n !== 'grey' && n !== 'dark' ? k.rock : k[n]; }
+  soils() {
+    const C = new Map(), key = p => ((Math.round(p[0] * 10) + 2e5) * 16384 + Math.round(p[1] * 10) + 8000) * 524288 + Math.round(p[2] * 10) + 2e5, list = [];
+    for (const t of this.patches) {
+      const [a, b, c, d] = t.q, x = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], y = [d[0] - b[0], d[1] - b[1], d[2] - b[2]], n = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]], l = Math.hypot(...n); if (l < 0.02) continue; const mx = (a[0] + b[0] + c[0] + d[0]) / 4, mz = (a[2] + b[2] + c[2] + d[2]) / 4, w = this.where(mx, mz, t.s); t.at = w.s;
+      t.off = w.x < this.L ? this.L - w.x : w.x > this.R ? w.x - this.R : 0; const sg = n[1] < 0 ? -1 : 1; t.flip = sg < 0; t.n = n.map(v => v / l * sg); if (t.shine > 0.7) { t.pond = true; list.push(t); continue; }
+      const cls = sort(t.col); t.k = this.layer(this.soil(t.col, t.n[1], t.off, t.plot)); const f = clamp(0.45 + 0.55 * lum(t.col) / USUAL[cls], 0.6, 1.5); t.t = f; t.w = t.q.map(p => { const k = key(p); let e = C.get(k); if (!e) C.set(k, e = { n: [0, 0, 0], t: 0, c: 0, w: {} }); for (let i = 0; i < 3; i++) e.n[i] += t.n[i]; e.t += f; e.c++; e.w[t.k] = (e.w[t.k] || 0) + 1; return e; }); list.push(t);
+    }
+    for (const t of list) {
+      const g = this.sheet(t.pond ? 'pond' : 'land', t.at), steep = t.n[1] < 0.6, P = t.q; g.m ||= []; let A = t.k, B = t.k; if (!t.pond && !t.plot) { const sum = {}; for (const e of t.w) for (const k in e.w) if (+k !== t.k) sum[k] = (sum[k] || 0) + e.w[k]; let best = 0; for (const k in sum) if (sum[k] > best) { best = sum[k]; B = +k; } if (B < A) [A, B] = [B, A]; }
+      const ix = P.map((p, i) => {
+        if (t.pond) { g.m.push(0, 0, 0, 0); const c = t.col.map(v => Math.min(1, v * 0.5)); return g.v(p[0], p[1], p[2], 0, 1, 0, p[0], p[2], c, 1); }
+        const e = t.w[i], l = Math.hypot(...e.n) || 1, m = e.n.map(v => v / l), same = !t.plot && m[0] * t.n[0] + m[1] * t.n[1] + m[2] * t.n[2] > 0.45, n = same ? m : t.n, f = (t.plot ? t.t : e.t / e.c) / 2, wa = e.w[A] || 0, wb = e.w[B] || 0, mix = A === B ? 0 : wb / Math.max(wa + wb, 1e-6); g.m.push(A, B, mix * 255, 0); const u = steep ? this.where(p[0], p[2], t.at - 20, 20, 60).s : p[0]; return g.v(p[0], p[1], p[2], n[0], n[1], n[2], u, steep ? p[1] : p[2], [f, f, f], 1);
+      }), D = (i, j) => Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1], P[i][2] - P[j][2]), T = D(0, 2) <= D(1, 3) ? [0, 1, 2, 0, 2, 3] : [0, 1, 3, 1, 2, 3]; for (let i = 0; i < 6; i += 3) g.i.push(ix[T[i]], ix[T[i + (t.flip ? 2 : 1)]], ix[T[i + (t.flip ? 1 : 2)]]);
+    }
+    this.patches = [];
+  }
+
+  /* ---------- things pulled along the road ---------- */
+  /* Points are [x, y, openness, y is absolute]. */
+  ribbon(key, s0, s1, pts, { layer, code = 0, tint = [1, 1, 1], smooth = false, step = STEP, u0 = 0 } = {}) {
+    const T = this.track, q = {}, n = pts.length, N = [], U = [u0], la = layer ? this.layer(layer) : code, co = layer ? code : 0, t = tint.map(v => Math.min(1, v / 2)); let run = 0, mid = 0; for (let i = 0; i < n; i++) { mid += pts[i][0]; if (i) { U.push(U[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); run += pts[i][0] - pts[i - 1][0]; } } const sg = Math.abs(run) > 0.02 ? Math.sign(run) : mid < 0 ? -1 : 1;
+    for (let i = 0; i < n - 1; i++) { const a = pts[i], b = pts[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; N.push([-(b[1] - a[1]) / l * sg, (b[0] - a[0]) / l * sg]); }
+    for (let c0 = s0; c0 < s1 - 0.01;) {
+      const c1 = Math.min(s1, this.start + (Math.floor((c0 - this.start) / CHUNK + 1e-6) + 1) * CHUNK), g = this.sheet(key, c0 + 0.01), rows = Math.max(1, Math.round((c1 - c0) / step)), per = smooth ? n : (n - 1) * 2, base = g.c; g.m ||= [];
+      for (let j = 0; j <= rows; j++) { const s = c0 + (c1 - c0) * j / rows; T.at(s, q); const cs = Math.cos(q.h), sn = Math.sin(q.h), put = (i, m) => { const p = pts[i]; g.m.push(la, co, 0, 0); g.v(q.x + cs * p[0], p[3] ? p[1] : q.y + p[1], q.z + sn * p[0], cs * m[0], m[1], sn * m[0], U[i], s, t, p[2] ?? 1); };
+        if (smooth) for (let i = 0; i < n; i++) { const a = N[Math.max(0, i - 1)], b = N[Math.min(n - 2, i)], l = Math.hypot(a[0] + b[0], a[1] + b[1]) || 1; put(i, [(a[0] + b[0]) / l, (a[1] + b[1]) / l]); } else for (let i = 0; i < n - 1; i++) { put(i, N[i]); put(i + 1, N[i]); } }
+      for (let j = 0; j < rows; j++) for (let i = 0; i < n - 1; i++) { const a = base + j * per + (smooth ? i : i * 2), b = a + per; if (sg < 0) g.i.push(a, b, b + 1, a, b + 1, a + 1); else g.i.push(a, b + 1, b, a, a + 1, b + 1); } c0 = c1;
+    }
+  }
+  /* A photo tinted towards a recipe's colour, never all the way. */
+  hue(col, layer, k = 0.55) { const m = this.store.earth[layer]?.mean || [0.3, 0.3, 0.3], l = lum(col), c = col.map(v => l + (v - l) * k); return c.map((v, i) => clamp(v * 0.85 / Math.max(m[i], 0.02), 0.2, 1.95)); }
+  strip(s0, s1, pts, o = {}) {
+    const step = o.step || STEP, T = this.track;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p = pts[i], q = pts[i + 1], c = p[2]; if (!c) continue; const A = [p[0], p[1], 1, p[3]], B = [q[0], q[1], 1, q[3]], w = Math.abs(q[0] - p[0]), h = Math.abs(q[1] - p[1]);
+      if (Array.isArray(c) && typeof c[0] === 'string') { const a = rgb(c[0]), n = sort(a); this.ribbon('wall', s0, s1, [A, B], { layer: this.look.stone, code: n === 'grey' ? 2 : n === 'red' ? 3 : 1, step }); continue; }
+      const col = rgb(c), n = sort(col);
+      if (this.boring) { this.ribbon('tube', s0, s1, [A, B], { code: h > w * 3 || lum(col) > 0.6 ? 1 : 0, tint: col.map(v => v * 1.1), step: 5, u0: i * 1.3 }); continue; }
+      if (o.glow) { const a = {}, b = {}; for (let s = s0; s < s1 - 0.01; s += step) { const g = this.block(s).solid, at = (e, k) => [e.x + Math.cos(e.h) * k[0], k[3] ? k[1] : e.y + k[1], e.z + Math.sin(e.h) * k[0]]; g.base.identity(); T.at(s, a); T.at(Math.min(s1, s + step), b); g.quad(at(a, A), at(a, B), at(b, B), at(b, A), col, o.glow); } continue; }
+      if (n === 'green' || (n === 'brown' || n === 'red' || n === 'sand') && w > 2.4 && w > h) { const a = {}, b = {}, at = (e, k) => [e.x + Math.cos(e.h) * k[0], k[3] ? k[1] : e.y + k[1], e.z + Math.sin(e.h) * k[0]], cuts = Math.max(1, Math.ceil(w / 22)), mid = k => [A[0] + (B[0] - A[0]) * k, A[1] + (B[1] - A[1]) * k, 1, A[3]]; for (let s = s0; s < s1 - 0.01; s += step) { T.at(s, a); T.at(Math.min(s1, s + step), b); for (let j = 0; j < cuts; j++) { const k = mid(j / cuts), m = mid((j + 1) / cuts); this.tile(s, at(a, k), at(a, m), at(b, m), at(b, k), col); } } continue; }
+      const layer = n === 'dark' ? 'tar' : w > 1.6 && w > h && h < 0.3 && !o.plain ? this.look.grey : this.look.wall; this.ribbon('wall', s0, s1, [[A[0], A[1], h > w && A[1] < B[1] ? 0.7 : 1, A[3]], [B[0], B[1], h > w && B[1] < A[1] ? 0.7 : 1, B[3]]], { layer, tint: this.hue(col, layer), step: Math.min(step, 10) });
+    }
+  }
+  /* A kerb stone with a rounded edge, then the pavement. */
+  kerb(side, w, col, s0 = this.start, s1 = this.end) {
+    const x = side < 0 ? this.L : this.R, k = side, h = 0.2, { look } = this, code = 2; this.ribbon('wall', s0, s1, [[x, 0, 0.5], [x + k * 0.012, h - 0.05, 0.9], [x + k * 0.06, h, 1], [x + k * 0.34, h, 1]], { layer: look.stone, code }); if (w > 0.5) this.ribbon('wall', s0, s1, [[x + k * 0.34, h, 1], [x + k * w * 0.6, h, 1], [x + k * w, h, 0.8]], { layer: look.pave, tint: this.hue(rgb(col), look.pave, 0.25).map(v => 0.6 + v * 0.4) }); this.ribbon('wall', s0, s1, [[x + k * w, h, 0.8], [x + k * w, -0.06, 0.5]], { layer: look.stone });
+  }
+  median(col, plants = true) {
+    const a = this.HW, b = a + MED, h = 0.3, { look, start: s0, end: s1 } = this, edge = (x, k) => [[x, 0, 0.5], [x + k * 0.015, h - 0.05, 0.9], [x + k * 0.06, h, 1], [x + k * 0.24, h, 1], [x + k * 0.25, h - 0.06, 0.6]]; this.ribbon('wall', s0, s1, edge(a, 1), { layer: look.stone, code: 1 }); this.ribbon('wall', s0, s1, edge(b, -1), { layer: look.stone, code: 1 }); this.ribbon('wall', s0, s1, [[a + 0.24, h - 0.05, 0.6], [this.MX, h + 0.02, 1], [b - 0.24, h - 0.05, 0.6]], plants ? { layer: look.brown, tint: [0.6, 0.6, 0.6] } : { layer: look.stone }); if (plants) this.hedge(this.MX, s0 + 2, s1 - 2);
+  }
+  /* Low bushes in a row: crossed pictures, a few triangles each. */
+  hedge(x0, s0, s1, { y = 0.28, tall = 1, wide = 0.5, gap = 0.62, bare = -1.15 } = {}) {
+    const r = this.q, T = this.track, q = {}; for (let s = s0; s < s1; s += gap + r() * 0.3) {
+      if (this.inTunnel(s, 3) || Math.sin(s * 0.11) + Math.sin(s * 0.037 + 2) < bare) continue; const x = x0 + (r() - 0.5) * wide, g = this.sheet('bush', s), h = (0.55 + r() * 0.42) * tall, w = (0.62 + r() * 0.35) * (0.6 + tall * 0.4), u = r() < 0.5 ? 0 : 0.5, t = 0.72 + r() * 0.28, a0 = r() * 3.14; T.at(s, q); const cs = Math.cos(q.h), sn = Math.sin(q.h), X = q.x + cs * x, Y = q.y + y, Z = q.z + sn * x; g.m ||= [];
+      for (let i = 0; i < 3; i++) { const a = a0 + i * 1.047, dx = Math.cos(a) * w, dz = Math.sin(a) * w, b = g.c, f = r() < 0.5; for (const [e, k] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) { const l = Math.hypot(e * dx * 0.7, 0.55 + k * 0.5, e * dz * 0.7); g.v(X + e * dx, Y + k * h, Z + e * dz, e * dx * 0.7 / l, (0.55 + k * 0.5) / l, e * dz * 0.7 / l, u + 0.004 + (f ? 1 - e : 1 + e) / 2 * 0.492, 0.3387 + k * 0.3187, [t, t, t], 0.45 + k * 0.55); g.m.push(7, 0, 0, 0); } g.i.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+    }
+  }
+  barrier() { const a = this.HW, b = a + MED, W = { layer: this.look.wall, tint: [0.95, 0.94, 0.9] }; this.ribbon('wall', this.start, this.end, [[a, 0, 0.6], [a + 0.18, 0.1, 0.8], [a + 0.32, 0.36, 1], [a + 0.4, 0.86, 1], [a + 0.62, 0.88, 1], [a + 0.66, 0.1, 0.35], [b - 0.66, 0.1, 0.35], [b - 0.62, 0.88, 1], [b - 0.4, 0.86, 1], [b - 0.32, 0.36, 1], [b - 0.18, 0.1, 0.8], [b, 0, 0.6]], W); }
+  /* Steel crash rail: a folded beam on posts. */
+  guard(side, s0 = this.start, s1 = this.end) {
+    const x = this.out(side, 0.35), k = -side, P = [[0, 0.45], [0.035, 0.47], [0.085, 0.52], [0.085, 0.575], [0.02, 0.63], [0.02, 0.665], [0.085, 0.72], [0.085, 0.775], [0.035, 0.83], [0, 0.85]]; this.ribbon('steel', s0, s1, P.map(([a, y]) => [x + k * a, y, 1]), { smooth: true, tint: [0.62, 0.64, 0.66] }); const h = this.thing('railpost', () => { const g = new Kit(); g.kind = 5; g.box(-0.05, 0.05, 0, 0.82, -0.06, 0.06, [0.3, 0.31, 0.32]); return g; }, 130); this.every(4, s => h.add(this.spot(s, x + side * 0.07)), s0 + 2, s1);
+  }
+  /* A small thing built here once and repeated. */
+  thing(name, make, far, o = {}) { let h = this.flock.get(name); if (!h) { const geo = this.keep(make().build()); this.flock.set(name, h = new Herd(this, this.mats.house, [{ geo, to: far, shadow: true }, ...(o.mirror ? [{ geo, to: o.mirror, mirror: true }] : [])])); } return h; }
+  tunnel(...a) { this.boring = true; old.tunnel.apply(this, a); this.boring = false; }
+  cells(...a) { this.plot = true; old.cells.apply(this, a); this.plot = false; }
+  water(...a) { old.water.apply(this, a); }
+  /* One wide sheet of ground under everything. */
+  plain(col, y = -0.14) { const n = 1500, p = this.track.pos((this.start + this.stop) / 2, 0), c = rgb(col), k = 20; for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) { const x = a => p.x - n + a * 2 * n / k, z = b => p.z - n + b * 2 * n / k; this.patches.push({ s: this.start, q: [[x(i), y, z(j)], [x(i), y, z(j + 1)], [x(i + 1), y, z(j + 1)], [x(i + 1), y, z(j)]], col: c, shine: 0 }); } }
+
+  /* ---------- buildings (walls from the window sheet until each road gets its own) ---------- */
+  walls(k, pts, y0, h, tint, id) { const r = this.q, V = Math.floor(r() * 9) * 6.4; let u = Math.floor(r() * 9) * 12.8; k.kind = 3; k.id = id; const n = pts.length; for (let i = 0; i < n; i++) { const p = pts[i], q = pts[(i + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]), d = l < 3 ? l : Math.max(1, Math.round(l / 3.2)) * 3.2; k.quad([p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y0 + h, q[1]], [p[0], y0 + h, p[1]], tint, [0.7, 0.7, 1, 1], [[u, V], [u + d, V], [u + d, V + h], [u, V + h]]); u += d; } k.kind = 2; }
+  tower(b, style, pts, h, tint, y0 = 0) { const k = b.lot, c = rgb(tint).map(v => v * 0.8); let a = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; a += p[0] * q[1] - q[0] * p[1]; } if (a > 0) pts = pts.slice().reverse(); this.walls(k, pts, y0, h, c, [0, 1, 2, 0][style]); const t = [0.2, 0.19, 0.17]; for (let i = 1; i < pts.length - 1; i++) { const q = [pts[0], pts[i], pts[i + 1]].map(p => k.v([p[0], y0 + h, p[1]], [0, 1, 0], 0, 0, t, 1)); k.i.push(q[0], q[1], q[2]); } }
+  slab(b, style, w, d, h, tint, o = {}) {
+    const x = o.x || 0, z = o.z || 0, y = o.y || 0, k = b.lot, r = this.q, c = rgb(tint).map(v => v * 0.75); this.tower(b, style, [[x - w / 2, z - d / 2], [x - w / 2, z + d / 2], [x + w / 2, z + d / 2], [x + w / 2, z - d / 2]], h, tint, y); if (o.bare) return; k.kind = 2; const t = y + h, e = 0.15; for (const [a, b2, c2, d2] of [[x - w / 2 - e, x + w / 2 + e, z - d / 2 - e, z - d / 2 + e], [x - w / 2 - e, x + w / 2 + e, z + d / 2 - e, z + d / 2 + e], [x - w / 2 - e, x - w / 2 + e, z - d / 2, z + d / 2], [x + w / 2 - e, x + w / 2 + e, z - d / 2, z + d / 2]]) k.box(a, b2, t - 0.35, t + 1, c2, d2, c); const q = Math.min(5, w * 0.35); k.box(x + w * 0.18 - q / 2, x + w * 0.18 + q / 2, t, t + 3.2, z - d * 0.1 - q / 2, z - d * 0.1 + q / 2, c.map(v => v * 0.9)); for (let i = 0; i < 2 + r() * 2; i++) { const a = x + (r() - 0.5) * w * 0.7, f = z + (r() - 0.5) * d * 0.7; k.pipe([[a, t, f], [a, t + 1.7, f], [a, t + 1.85, f]], [0.75, 0.75, 0.3], r() < 0.7 ? [0.02, 0.02, 0.022] : [0.05, 0.16, 0.4], 10); }
+  }
+  deco(b, w, d, h, tint, side) { const c = this.store.city; let best = null, e = 1e9; for (const n of Object.keys(c)) if (n[0] === 'd') { const g = c[n][0].userData.size, k = Math.abs(g[2] - d) + Math.abs(g[1] - h) * 0.2 + this.q() * 5; if (k < e) { e = k; best = n; } } this.home(best, this.putAt(b.solid, -side * w / 2, 0, 0, side < 0 ? Math.PI : 0)); }
+  /* A building from the library, drawn in full close by. */
+  home(name, m) { const g = this.store.city[name]; let h = this.flock.get(name); if (!h) this.flock.set(name, h = new Herd(this, this.mats.house, [{ geo: g[0], to: 170, shadow: true }, { geo: g[1], to: 1500 }, { geo: g[1], to: 110, mirror: true }])); h.add(m); }
+
+  /* ---------- trees, people, street things ---------- */
+  grow(kind, k, m) { const to = kind === 'palm' ? [40, 130, 900] : [45, 150, 900]; this.many(`${kind}${k}`, to, { long: true, mirror: 60 }).add(m); this.many(`${kind}${k}leaf`, to, { long: true, mirror: 60, mat: this.mats.leaf, cut: this.mats.cut }).add(m); }
+  palmTree(g, h) { const k = (this.q() * 3) | 0; this.grow('palm', k, this.putAt(g, 0, -0.1, 0, this.q() * 6.3, h / [8.6, 7.2, 10][k])); }
+  tree(g, h) { const k = (this.q() * 2) | 0; this.grow('tree', k, this.putAt(g, 0, -0.1, 0, this.q() * 6.3, h / [8.3, 9.8][k] * (0.95 + this.q() * 0.2))); }
+  person(g, x, z, sit) { const q = this.q, n = sit ? this.some(['sit', 'sitw']) : this.some(['stand', 'walk', 'kurta', 'stand']); this.many(n, [38, 260]).add(this.putAt(g, x, sit ? 0.4 : 0, z, sit ? 0 : q() * 6.3, 0.94 + q() * 0.12)); }
+  lamp(s, x, side, h = 8.5, arms = 1, base = 0.2) {
+    const two = arms === 2, size = h / 9.05, b = this.put(s, x, base), m = this.putAt(b.solid, 0, 0, 0, !two && side < 0 ? Math.PI : 0, size), name = two ? 'lamp2' : 'lamp1'; let H = this.flock.get(name); if (!H) { const g = [this.keep(this.post(two, false)), this.keep(this.post(two, true))]; this.flock.set(name, H = new Herd(this, this.mats.house, [{ geo: g[0], to: 110, shadow: true }, { geo: g[1], to: 800 }, { geo: g[1], to: 60, mirror: true }])); } H.add(m);
+    for (const k of two ? [1, -1] : [1]) { super.halo(m, k * 2.3, 8.95, 0, 1.5, this.store.set.hue || [1, 0.66, 0.34]); const p = new THREE.Vector3(k * 2.3, 0, 0).applyMatrix4(m); this.posts.push({ s, a: x + (two ? k : side) * 2.3 * size, x: p.x, z: p.z }); }
+  }
+  stall(s, x, side) { const m = this.spot(s, x, 0.15, side < 0 ? Math.PI : 0); this.many(`stall${(this.q() * 3) | 0}`, [60, 420]).add(m); for (const z of [-0.8, 0.8]) super.halo(m, -0.55, 2, z, 0.55, [1, 0.72, 0.42]); const g = this.put(s, x, 0.2).solid; for (let i = 0; i < 3; i++) this.person(g, -side * (1.5 + this.q()), -1.5 + i * 1.3 + this.q() * 0.5); }
+  boat(s, x) { const r = this.q, k = r() < 0.35 ? 1 : 0, p = this.track.pos(s, x), m = new THREE.Mesh(this.store.street[`boat${k}`][0], this.mats.house), o = r() * 9; m.position.set(p.x, -3.1, p.z); m.rotation.y = r() * 6.3; m.layers.enable(2); this.group.add(m); this.movers.push(t => { m.rotation.z = Math.sin(t * 0.9 + o) * 0.05; m.rotation.x = Math.sin(t * 0.7 + o * 2) * 0.03; m.position.y = -3.1 + Math.sin(t * 1.1 + o) * 0.12; }); }
+  /* Steel frames with boards: start, finish, places. Recipes may ask for more, with a picture from the old sheet of signs. */
+  gantry(s, sign, w = 7.6, glow = 0.25) { const a = -this.HW - 1.1, b = this.route.oncoming ? this.MX : this.HW + 1.1; this.frame(s, sign.a ? null : sign, w, sign.a ? w / sign.a : 1.7, a, b); if (sign.a) this.put(s, (a + b) / 2).sign.sign(0, 6.1 - 0.15 + w / sign.a / 2, 0.42, w, w / sign.a, sign, glow); }
+  furniture() {
+    const { track: T, route } = this, cell = (i, n = 2, h = 128, y = 0) => { const a = i % n / n, t = 1 - (y + ((i / n) | 0) * h) / 1024; return [a, t - h / 1024, a + 1 / n, t]; }, a = -this.HW - 1.1, b = route.oncoming ? this.MX : this.HW + 1.1; this.flat = null; this.frame(6, cell(T.loop ? 7 : 6), 7.2, 1.8, a, b); if (!T.loop) this.frame(T.len, cell(7), 7.2, 1.8, a, b); route.places.forEach(([s], i) => { if (s > 200 && !this.inTunnel(s - 30, 12) && (!T.loop || s < T.len - 100)) this.frame(s - 30, cell(i), 6.4, 1.6, a, b); });
+    /* chevrons on tight bends, on the outside */
+    const turn = { 1: this.chevron(1), [-1]: this.chevron(-1) }; this.every(14, s => { const k = T.at(s).k; if (Math.abs(k) < 0.0026 || this.inTunnel(s)) return; const out = k > 0 ? -1 : 1, x = out < 0 ? this.L - 0.35 : (route.oncoming ? this.HW + 0.5 : this.R + 0.35); turn[out].add(this.spot(s, x, 0.1)); }, 60, T.len);
+  }
+  /* Yellow arrows on black that point round the bend. out: which side of the road they stand on. */
+  chevron(out) { return this.thing(`chevron${out}`, () => { const k = new Kit(), d = -out; k.kind = 5; k.pipe([[0, 0, 0], [0, 0.5, 0], [0, 1.55, 0]], 0.035, [0.3, 0.31, 0.32], 6); k.kind = 2; k.box(-0.36, 0.36, 0.86, 1.56, 0.035, 0.055, [0.72, 0.42, 0.02], { ao: [1, 1], bottom: true }); for (const x of [-0.16, 0.14]) { const p = [[x - d * 0.09, 0.92], [x + d * 0.1, 1.21], [x - d * 0.09, 1.5], [x - d * 0.24, 1.5], [x - d * 0.05, 1.21], [x - d * 0.24, 0.92]], q = p.map(([a, y]) => k.v([a, y, 0.062], [0, 0, 1], 0, 0, [0.012, 0.012, 0.014], 1)); for (const t of [[0, 1, 4], [0, 4, 5], [1, 2, 3], [1, 3, 4]]) { const [i, j, l] = t.map(n => q[n]), A = p[t[0]], B = p[t[1]], C = p[t[2]], f = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]); k.i.push(i, ...(f > 0 ? [j, l] : [l, j])); } } return k; }, 260); }
+  garland() {}
+
+  /* ---------- putting it together ---------- */
+  roads() { const { HW } = this, row = x0 => [-HW, -HW + 0.5, -HW * 0.4, HW * 0.4, HW - 0.5, HW].map((x, i) => [x0 + x, 0, i === 0 || i === 5 ? 0.55 : 1]); this.pull('road', this.start, this.end, row(0), { across: true }); if (this.route.oncoming) this.pull('road', this.start, this.end, row(this.MX * 2), { across: true }); }
+  bake() {
+    const t = this.store; this.soils(); this.meshes = []; if (t.set.lit && this.posts.length) { const at = this.lampAt(); for (const s of this.sheets.values()) if (s.m) for (let i = 0; i < s.c; i++) s.m[i * 4 + 3] = Math.min(255, at(s.p[i * 3], s.p[i * 3 + 2]) * 255); } this.grounds();
+    const how = { road: [1, 0, 2600], land: [1, 1, 4000], wall: [1, 1, 1300], steel: [0, 1, 500], tube: [1, 0, 1400], pond: [1, 0, 4000], bush: [0, 0, 420] }; for (const [k, s] of this.sheets) { const key = k.split('|')[0], [mirror, cast, far] = how[key], m = new THREE.Mesh(this.keep(s.build()), this.mats[key]); m.matrixAutoUpdate = false; m.receiveShadow = true; m.castShadow = !!cast; m.userData.far = far; if (mirror) m.layers.enable(2); this.tris += s.i.length / 3; this.group.add(m); this.meshes.push(m); } this.sheets.clear();
+    this.mats.sign.uniforms.tS.value = atlasTex(); const add = (m, far, mirror) => { m.matrixAutoUpdate = false; m.castShadow = m.receiveShadow = true; m.userData.far = far; if (mirror) m.layers.enable(2); this.keep(m.geometry); this.group.add(m); this.meshes.push(m); return m; };
+    for (const b of this.blocks) { if (b.solid.size) { this.tris += b.solid.size / 3; this.shaded(add(b.solid.build(this.mats.solid), 1600, true), b.s); } if (b.sign.size) { this.tris += b.sign.size / 3; this.shaded(add(b.sign.build(this.mats.sign), 700, true), b.s); } if (b.lot.c) { this.tris += b.lot.i.length / 3; add(new THREE.Mesh(b.lot.build(), this.mats.house), 2600, true); } } this.blocks = [];
+  }
+  /* Leftover shapes inside a tunnel know how deep they are. */
+  shaded(m, s) { if (!this.tunnels.some(([a, b]) => s < b + 20 && s + BLOCK > a - 20)) return; const p = m.geometry.attributes.position, d = new Float32Array(p.count); for (let i = 0; i < p.count; i++) { const w = this.where(p.getX(i), p.getZ(i), s); if (w.x < this.L - 2 || w.x > this.R + 2 || p.getY(i) > w.y + 7.4) continue; for (const [a, b] of this.tunnels) d[i] = Math.max(d[i], Math.min(w.s - a, b - w.s)); } m.geometry.setAttribute('dark', new THREE.BufferAttribute(d, 1)); }
+  update(cam, t, dt, ps) { const want = this.tunnels.length && this.inTunnel(ps, -4) ? 1 : 0; this.dim += (want - this.dim) * Math.min(1, dt * 3.5); super.update(cam, t, dt, ps); }
+}
+for (const k of Object.getOwnPropertyNames(old)) if (k !== 'constructor' && !(k in RealRoad.prototype)) RealRoad.prototype[k] = old[k];
