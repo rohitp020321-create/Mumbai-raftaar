@@ -63,7 +63,7 @@ export class RealView extends View {
   }
   loadRoute(route) {
     if (this.world && this.world.route !== route && this.real !== (!this.plain && route.id === 'marine')) this.drop();
-    super.loadRoute(route); this.cold = true; this.shadow.material = this.real ? this.softShadow : this.plainShadow; this.fleet.group.visible = this.real; this.plainItems ||= this.items; this.items = this.real ? this.world.items ||= realItems(this.world) : this.plainItems; if (!this.real || this.env.real) return;
+    super.loadRoute(route); this.cold = true; this.cam.far = this.real ? 6000 : 2400; this.cam.updateProjectionMatrix(); this.shadow.material = this.real ? this.softShadow : this.plainShadow; this.fleet.group.visible = this.real; this.plainItems ||= this.items; this.items = this.real ? this.world.items ||= realItems(this.world) : this.plainItems; if (!this.real || this.env.real) return;
     /* lamps glow by themselves here, so the painted-on glows and the flat headlight patch stay off */
     this.env = { ...this.env, night: 0.2, real: true }; this.beam.visible = false; this.lightMat.uniforms.power.value = 0.35;
   }

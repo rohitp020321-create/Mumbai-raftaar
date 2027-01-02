@@ -64,9 +64,11 @@ void main(){
   if (fade > 0. && ign(gl_FragCoord.xy) < fade) discard;
   vec3 v = normalize(cameraPosition - vP), n = normalize(vN), alb = vA.rgb, glow = vec3(0.); if (dot(n, v) < 0.) n = normalize(n - v * dot(n, v) * 1.02);
   vec3 a = dFdx(n), b = dFdy(n); float wide = min(.18, .4 * (dot(a, a) + dot(b, b))), rough = sqrt(vB.x * vB.x + wide), nv = clamp(dot(n, v), .001, 1.), sun = sunAt(vS) * mix(smoothstep(.12, .6, vAo), 1., uShadePx.w), F = .04 + .96 * pow(1. - nv, 5.) * (1. - wide * 4.4); vec3 r = reflect(-v, n);
+  /* on a sharp curve a whole street squeezes into a pixel or two: blur the mirror picture to match, or it sparkles */
+  vec3 rx = dFdx(r), ry = dFdy(r); float t = sqrt(.0009 + max(wide, .36 * min(1., sqrt(max(dot(rx, rx), dot(ry, ry))))));
   #ifdef SEE
   /* glass: a bright mirror at a slant, a dark window face on */
-  float s = smoothstep(0., .5, vAo); vec3 c = seen(r, .03) * F + uSunC * sun * glint(n, v, .05, vec3(.04)); float al = clamp(vB.w + F, 0., 1.); c += alb * skyLight(n) * al; c = haze(c, vP); gl_FragColor = vec4(c, al);
+  float s = smoothstep(0., .5, vAo); vec3 c = seen(r, t) * F + uSunC * sun * glint(n, v, .05, vec3(.04)); float al = clamp(vB.w + F, 0., 1.); c += alb * skyLight(n) * al; c = haze(c, vP); gl_FragColor = vec4(c, al);
   #else
   if (vB.z > 8.5) { /* police light bar: red and blue take turns, two quick flashes each */
     float side = step(.5, vUv.x), t = fract(uT * 1.35 + side * .5 + seed), on = step(t, .07) + step(.14, t) * step(t, .21) + step(.28, t) * step(t, .35); alb = mix(vec3(.32, .012, .008), vec3(.008, .03, .36), side); glow = mix(vec3(13., .30, .12), vec3(.16, .75, 15.), side) * (.03 + on); }
@@ -74,7 +76,7 @@ void main(){
   else if (vB.z > 4.5) { glow = inside(vUv, v, n, vP, seed); alb = vec3(.004); }
   else if (vB.z > 3.5) { alb = texture2D(tPlate, vUv).rgb; alb *= alb; } else if (vB.z > 2.5) glow = vec3(5., 5.5, 6.2); else if (vB.z > 1.5) glow = vec3(4.2, 4.1, 3.9) * mix(.15, 1., uLit); else if (vB.z > .5) glow = vec3(3.1, .10, .05) * (.06 + .8 * uLit + brake * 3.4);
   vec3 c = skin(alb, n, v, rough, vA.a, vAo, sun, vB.y);
-  if (vB.y > 0.) { float h = hideSpec(nv, vAo, .05), t = sqrt(.0009 + wide); c = c * (1. - F * vB.y) + (seen(r, t) * F * h + uSunC * sun * glint(n, v, max(t, .07), vec3(.05))) * vB.y; }
+  if (vB.y > 0.) { float h = hideSpec(nv, vAo, .05); c = c * (1. - F * vB.y) + (seen(r, t) * F * h + uSunC * sun * glint(n, v, max(sqrt(.0009 + wide), .07), vec3(.05))) * vB.y; }
   gl_FragColor = vec4(haze(c + glow, vP), 0.);
   #endif
 }`;
