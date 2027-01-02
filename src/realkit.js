@@ -125,6 +125,7 @@ void main(){
     alb = vT.rgb * mix(.62, 1.05, grime(q + vP.xz, seed)) * mix(1., .07, hole); ao *= 1. - .6 * hole; n = bump(n, vP, q, clamp(g / .03, -1.5, 1.5) * .7 * smoothstep(.14, .02, d) * (1. - hole) * (1. - far)); glow = vec3(1., .58, .26) * hole * uLit * .30; }
   else if (kind == 24.) { /* hide, feathers, cloth: each copy its own paint */
     float g = dot(texture2D(tC, vUv * 2. / 1.7 + seed).rgb, vec3(1.5)); alb = vT.rgb * mix(.82, 1.12, smoothstep(.5, 1.2, g)); rough = .72; }
+  else if (kind == 25.) { alb = vT.rgb * .45; rough = .4; glow = vT.rgb * (.22 + 2.6 * uLit); } /* a lit panel in its own colour */
   else if (kind == 23.) { /* a clock: pale glass, black strokes and hands, lit from behind after dark */
     vec2 q = vUv * 4. - 1.; float r = length(q), a = atan(q.x, q.y) / 6.28318, w = fwidth(r) + .003, h = abs(fract(a * 12. + .5) - .5) / 12. * 6.28318 * r, m = abs(fract(a * 60. + .5) - .5) / 60. * 6.28318 * r, k = bar(h, .030, w) * step(.62, r) * step(r, .84) + bar(m, .008, w) * step(.80, r) * step(r, .88);
     vec2 A = vec2(-.50, .866), M = vec2(.866, .5); float s = clamp(dot(q, A), -.1, .48), t = clamp(dot(q, M), -.14, .74); k = clamp(k + bar(length(q - A * s), .045, w) + bar(length(q - M * t), .028, w) + smoothstep(.91 - w, .91 + w, r), 0., 1.); alb = mix(vec3(.80, .77, .67), vec3(.02, .02, .022), k); if (r > 1.01) alb = vec3(.30, .22, .13); rough = .5; glow = alb * uLit * 1.1 * step(r, .92); }

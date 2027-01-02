@@ -353,16 +353,13 @@ def annexe(far):
     return homes.tower(27, 26, 18, 21, 2 if far else False, 1, 0, plans=('wbbw', 'wvw', 'wbw'), crown='frame', fh=3.15, low=3)
 
 
-FAM = {'fort': [('pgate', gateway), ('pgrand', grand), ('pannexe', annexe), ('pclock', clocktower), ('pdome', museum), ('pfount', fountain), ('pterm', terminus)]}
-
-
-SOFT = set()   # models that bring their own shade
+FAM = {'fort': [('pgate', gateway), ('pgrand', grand), ('pannexe', annexe), ('pdome', museum), ('pfount', fountain), ('pterm', terminus)], 'clock': [('pclock', clocktower)]}
 
 
 def one(job):
     f, i = job; name, make = FAM[f][i]; r = []
     for far in (False, True):
-        H.PLAN = None; M = make(far); lo, hi = M[0].min(0), M[0].max(0); plan = (H.PLAN or [float(hi[2] - lo[2]), float(hi[0] - lo[0]), float(hi[1])]) if not far else plan; r.append((M, M[6] if name in SOFT else shade(M, rays=64 if not far else 40)))
+        H.PLAN = None; M = make(far); lo, hi = M[0].min(0), M[0].max(0); plan = (H.PLAN or [float(hi[2] - lo[2]), float(hi[0] - lo[0]), float(hi[1])]) if not far else plan; r.append((M, shade(M, rays=64 if not far else 40)))
     return f, name, r, plan
 
 
