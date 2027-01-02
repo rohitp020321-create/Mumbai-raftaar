@@ -51,7 +51,7 @@ void main(){ mat4 m = modelMatrix; vec2 o = vec2(.37, .71);
   #ifdef WIND
   float k = uv.x * uv.x * WIND; w.xyz += k * vec3(sin(uT * 1.7 + w.z * .31 + w.y * .8), sin(uT * 2.3 + w.x * .53 + uv.x * 3.) * .7, cos(uT * 1.3 + w.x * .27 + w.y * .6)); vP = w.xyz;
   #endif
-  vM = vec4(mark.xy * 255., fract(o * vec2(.01371, .02917))); vS = (uShadeM * vec4(vP + vN * .08, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+  vM = vec4(mark.xy * 255., fract(o * vec2(.01371, .02917))); vS = (uShadeM * vec4(vP + vN * .08, 1.)).xyz; gl_Position = projectionMatrix * (viewMatrix * w); }`;
 const HOUSE = `uniform sampler2D tC, tW, tL, tP; uniform vec4 uTower[3]; varying vec4 vM;
 const vec3 SHIRT[10] = vec3[10](vec3(.72, .70, .66), vec3(.10, .24, .48), vec3(.50, .04, .04), vec3(.62, .36, .04), vec3(.025, .025, .03), vec3(.05, .26, .17), vec3(.58, .16, .30), vec3(.30, .44, .58), vec3(.70, .48, .28), vec3(.20, .07, .28));
 const vec3 TROUSER[5] = vec3[5](vec3(.035, .05, .10), vec3(.02, .02, .022), vec3(.30, .24, .15), vec3(.11, .11, .12), vec3(.07, .11, .20));

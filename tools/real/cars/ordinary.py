@@ -116,10 +116,16 @@ def body(c, h, tris, err=.006):
     inn = np.zeros(len(v)); dep = lambda q, d, w: d * smooth(q / w)
     for k, d in (('screen', .004), ('rear', .004), ('side1', .007), ('side2', .007), ('side3', .007), ('grille', .022), ('intake', .030)):
         if k in W: inn = np.maximum(inn, dep(size(k, v), d, .010))
+    if isinstance(c, Coach): inn[:] = 0 # a bus is big and flat: bent shine round its windows would show
     v = v - n * inn[:, None]; moved = inn > 1e-6; m = normals(v, t); near = np.zeros(len(v), bool); near[t[moved[t].any(1)].ravel()] = True; n = np.where(near[:, None], m, n); n[v[:, 0] == 0, 0] = 0; n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
     K = Kit(); parts, log = slim_parts(v, t, n, mat, tris, err, .24)
-    for m, (a, b, q, _) in parts.items(): K.add(m, a, b, q, np.stack([a[:, 2] / 12 + .5, np.clip((a[:, 1] - np.where(a[:, 1] > 2.9, 2.98, c.belt + .1)) / (.78 if c.H > 4 else 1.0), 0, 1)], 1) if m == 'litwin' else None)
+    for m, (a, b, q, _) in parts.items(): K.add(m, a, b, q)
     return K
+
+
+def look_in(c, v, n):
+    """Where each bus window sits, so the game can draw the inside: metres along the wall, and height above that deck's floor."""
+    back = np.abs(n[:, 2]) > .7; along = np.where(back, -v[:, 0], v[:, 2] * np.sign(n[:, 0])); return np.stack([np.where(back, .9 + (along + 1.25) * .04, (along / 12 + .5) * .875), (v[:, 1] - np.where(v[:, 1] > 2.9, 2.50, c.floor)) / 2], 1)
 
 
 def finish(c, K, far=False):
@@ -146,6 +152,7 @@ def finish(c, K, far=False):
     for x, y, r in c.beams:
         z = zc(x, y, False); a, b = lathe([(-.010, .0), (-.008, r * .7), (-.001, r), (.004, r * 1.16), (.03, r * 1.2)], 14 if not far else 7); a = np.stack([a[:, 1] + x, a[:, 2] + y, a[:, 0] + z + .004], 1); b = fix_out(a - a.mean(0), b); w = (b < (14 if not far else 7) * 3).all(1); K.add('white', *flat(a, b[w], 50)); K.add('chrome', *flat(a, b[~w], 50))
     K.mirror()
+    if 'litwin' in K.m: K.m['litwin'] = [(v, t, n, look_in(c, v, n)) for v, t, n, _ in K.m['litwin']]
     for y, w, h, back in c.plates:
         z = (max if back else min)(zc(q, y, back) for q in (0., w * .25, w * .48)); s = 1 if back else -1; bx('trim', -w / 2, w / 2, y - h / 2, y + h / 2, z - .02, z + .012 * s, .008, K2) if s > 0 else bx('trim', -w / 2, w / 2, y - h / 2, y + h / 2, z - .012, z + .02, .008, K2); z += .0135 * s; a = w / 2 - .008; b = h / 2 - .007
         q = [[-a, y - b, z], [a, y - b, z], [a, y + b, z], [-a, y + b, z]]; q = q if s > 0 else [[-p[0], p[1], p[2]] for p in q]; K2.add('plate', q, [[0, 1, 2], [0, 2, 3]], [[0, 0, s]] * 4, [[0, 0], [1, 0], [1, 1], [0, 1]])
@@ -247,7 +254,7 @@ def panes(z0, z1, n, y0, y1, gap=.085, r=.06): w = (z1 - z0) / n; return [[[z0 +
 
 
 BY = [.3, .5, .8, 1.1, 1.5, 2.0, 2.5, 3.0]
-coach = dict(crease=(.80, 0, 0), flare=.012, gap=.085, round=.1, join=.03, dome=.045, crown=.03, wrap=(0, 0), low=.34, clad=0, roofline=0, handle='trim', mirrorpaint='trim', alloy=False, spokes=5, mid=0., belt=1.2, W=2.5, tw=.29, R=.48, rr=.285, bands=None, skirt=0,
+coach = dict(crease=(.80, 0, 0), flare=.012, gap=.085, round=.1, join=.03, dome=.045, crown=.03, wrap=(0, 0), low=.34, clad=0, roofline=0, handle='trim', mirrorpaint='trim', alloy=False, spokes=5, mid=0., belt=1.2, floor=.95, W=2.5, tw=.29, R=.48, rr=.285, bands=None, skirt=0,
     roof=([0, 1, 2, 3], [1., 1, 1, 1]), cabw=([0, 1, 2, 3], [1., 1, 1, 1]), tumble=([0, 1, 2, 3], [0., 0, 0, 0]), nose=([0, .5, .8, 1.0, 1.1, 1.18, 1.26], [0, .030, .085, .155, .215, .300, .44]), tail=([0, .6, .9, 1.08, 1.17, 1.26], [0, .008, .026, .060, .110, .21]), beams=[], glow=[], strips=[], handles=[], tops=[])
 
 
@@ -278,7 +285,7 @@ def bus():
 def ddbus():
     L = 9.6; d = dict(doors=[(-4.15, -3.10), (3.25, 4.35)])
     def extra(far): z0, z1 = -L / 2, L / 2; o = sides(d, .42, 2.10, far) + [decal(z0 + .032, 2.30, 2.62, -.82, .82, 'board', 1), decal(z1 - .010, 2.34, 2.60, -.62, .62, 'board', 0), decal(z1 + .004, .95, 1.35, -.80, .80, 'advert', 0), decal(1.2540, 2.20, 2.72, -2.6, 2.6, 'advert', 2), decal(-1.2540, 2.20, 2.72, -2.6, 2.6, 'advert', 3)]; return o + ([] if far else arms(-4.72, 2.42, -5.00, 1.85))
-    return Coach(**{**coach, **dict(L=L, H=4.45, WF=-2.75, WR=2.25, bands=(2.78, 2.85), lean=(BY + [3.6, 4.1, 4.5], [.030, .012, 0, 0, .002, .004, .006, .010, .030, .070, .11]), plan=([-4.8, -4.2, -3.2, 0, 3.2, 4.3, 4.8], [.985, .998, 1, 1, 1, .998, .985]), hood=([-4.95, -4.6, -4.1, 0, 4.1, 4.6, 4.95], [4.26, 4.34, 4.40, 4.42, 4.40, 4.36, 4.32]), nlean=([.3, .5, .8, 1.1, 1.5, 2.0, 2.5, 3.0, 3.6, 4.1, 4.5], [.060, .016, 0, .002, .010, .022, .036, .056, .095, .145, .20]), tlean=([.3, .5, .8, 1.1, 1.6, 2.2, 2.8, 3.6, 4.5], [.050, .016, 0, .002, .006, .010, .018, .036, .07]),
+    return Coach(**{**coach, **dict(L=L, H=4.45, floor=.75, WF=-2.75, WR=2.25, bands=(2.78, 2.85), lean=(BY + [3.6, 4.1, 4.5], [.030, .012, 0, 0, .002, .004, .006, .010, .030, .070, .11]), plan=([-4.8, -4.2, -3.2, 0, 3.2, 4.3, 4.8], [.985, .998, 1, 1, 1, .998, .985]), hood=([-4.95, -4.6, -4.1, 0, 4.1, 4.6, 4.95], [4.26, 4.34, 4.40, 4.42, 4.40, 4.36, 4.32]), nlean=([.3, .5, .8, 1.1, 1.5, 2.0, 2.5, 3.0, 3.6, 4.1, 4.5], [.060, .016, 0, .002, .010, .022, .036, .056, .095, .145, .20]), tlean=([.3, .5, .8, 1.1, 1.6, 2.2, 2.8, 3.6, 4.5], [.050, .016, 0, .002, .006, .010, .018, .036, .07]),
         win=dict(cowl=[[-.1, 1.10, 0], [1.04, 1.10, .08], [1.06, 1.7, .2], [1.03, 2.68, .06], [-.1, 2.68, 0]], screen=[[-.1, 1.17, 0], [.98, 1.17, .08], [1.0, 1.7, .2], [.98, 2.22, .06], [-.1, 2.24, 0]], rearb=[[-.1, 2.28, 0], [.80, 2.28, .05], [.80, 2.66, .05], [-.1, 2.66, 0]], rear=[[[-.1, 1.50, 0], [.86, 1.50, .08], [.86, 2.12, .08], [-.1, 2.12, 0]], [[-.1, 3.02, 0], [.86, 3.02, .08], [.86, 3.72, .08], [-.1, 3.72, 0]]], side1=panes(-2.95, 3.15, 5, 1.28, 2.06), side2=panes(-4.55, 4.50, 7, 2.98, 3.76), side3=panes(-4.52, -3.15, 1, 1.15, 2.06),
             lampf=[[.66, .68, .04], [1.10, .68, .05], [1.16, .90, .04], [.66, .90, .04]], grille=[[-.1, .88, 0], [.52, .88, .04], [.52, .70, .04], [-.1, .70, 0]], intake=[[-.1, .58, 0], [1.30, .58, .03], [1.30, .36, .03], [-.1, .36, 0]], tailp=[[.98, .74, .03], [1.14, .74, .03], [1.14, 1.20, .03], [.98, 1.20, .03]], tailp2=[[.99, .76, .01], [1.13, .76, .01], [1.13, .84, .01], [.99, .84, .01]], btrim=[[-.1, .56, 0], [1.42, .56, .03], [1.42, .30, .03], [-.1, .30, 0]], chrome2=[[-.1, 3.0, 0], [.0, 3.0, 0], [.0, 3.01, 0], [-.1, 3.01, 0]], fup=[[-.1, 2.98, 0], [1.14, 2.98, .1], [1.14, 3.78, .1], [-.1, 3.78, 0]]),
         gaps=[[[-4.5, .62], [0, .62], [4.5, .62]]], mirror=(1.38, 1.9, -5.13), plates=[(.455, .52, .12, False), (.66, .52, .12, True)], beams=[(.79, .79, .070), (1.0, .79, .062)], glow=[], strips=[('chrome', (0, .50, y, y + .02, .010)) for y in (.74, .785, .83)], extra=extra)})

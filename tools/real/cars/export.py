@@ -19,11 +19,11 @@ def less(v, t, n, u, k, err=.03):
 
 
 rng = np.random.default_rng(5); N = 160; a = (np.arange(N) + .5) / N; ph = np.pi * (1 + 5 ** .5) * np.arange(N); HEMI = np.stack([np.sqrt(a) * np.cos(ph), np.sqrt(a) * np.sin(ph), np.sqrt(1 - a)], 1)
-def shade(v, n, caster, ground=True, far=1.0):
-    """How open to the sky each point is, 0..1."""
+def shade(v, n, caster, ground=True, far=1.0, lift=.003):
+    """How open to the sky each point is, 0..1. lift: start this far out, so posters stuck on a bus do not darken the panel behind them."""
     up = np.where(np.abs(n[:, :1]) < .9, [[1., 0, 0]], [[0, 1., 0]]); s = np.cross(n, up); s /= np.maximum(np.linalg.norm(s, axis=1, keepdims=True), 1e-9); b = np.cross(n, s); o = np.zeros(len(v)); R = RayMeshIntersector(caster)
     for i in range(0, len(v), 4000):
-        p, q = v[i:i + 4000], slice(i, i + 4000); D = (s[q][:, None] * HEMI[None, :, :1] + b[q][:, None] * HEMI[None, :, 1:2] + n[q][:, None] * HEMI[None, :, 2:]).reshape(-1, 3); P = np.repeat(p + n[q] * .003, N, 0)
+        p, q = v[i:i + 4000], slice(i, i + 4000); D = (s[q][:, None] * HEMI[None, :, :1] + b[q][:, None] * HEMI[None, :, 1:2] + n[q][:, None] * HEMI[None, :, 2:]).reshape(-1, 3); P = np.repeat(p + n[q] * lift, N, 0)
         hit, ray = R.intersects_location(P, D, multiple_hits=False)[:2]; l = np.full(len(P), 9.); l[ray] = np.linalg.norm(hit - P[ray], axis=1); occ = np.clip(1 - l / far, 0, 1) ** .6
         if ground: g = np.where(D[:, 1] < -1e-3, P[:, 1] / np.maximum(-D[:, 1], 1e-3), 9.); occ = np.maximum(occ, .75 * np.clip(1 - g / .9, 0, 1))
         o[q] = 1 - occ.reshape(-1, N).mean(1)
@@ -42,7 +42,7 @@ def pack(name, budget):
         head['groups'][g] = []; alone = None
         if g != 'body': alone = trimesh.util.concatenate([trimesh.Trimesh(q[0], q[1], process=False) for q in ps.values()])
         for m, q in sorted(ps.items()):
-            v, t, n, u = weld(*less(*weld(*q), budget.get(m, budget.get('*')))); s = shade(v, n, cast if g == 'body' else alone, g == 'body', 1.0 if g == 'body' else .25)
+            v, t, n, u = weld(*less(*weld(*q), budget.get(m, budget.get('*')))); s = shade(v, n, cast if g == 'body' else alone, g == 'body', 1.0 if g == 'body' else .25, .022 if 'bus' in name and g == 'body' else .003)
             if m in CLEAR: s = np.full(len(v), 1.)
             p = np.clip((v - lo) / (hi - lo), 0, 1); pos.append(np.concatenate([p, s[:, None]], 1)); nor.append(n); uvs.append(u); idx.append(t); head['groups'][g].append([m, nv, len(v), ni, len(t) * 3]); nv += len(v); ni += len(t) * 3
     P = (np.concatenate(pos) * 65535 + .5).astype('<u2'); N_ = np.concatenate(nor); N_ /= np.maximum(np.linalg.norm(N_, axis=1, keepdims=True), 1e-9); N_ = np.concatenate([np.round(N_ * 32767), np.zeros((len(N_), 1))], 1).astype('<i2'); U = (np.clip(np.concatenate(uvs), 0, 1) * 65535 + .5).astype('<u2')

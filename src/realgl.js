@@ -46,7 +46,7 @@ void main(){ mat4 m = modelMatrix;
   #ifdef USE_INSTANCING
   m = m * instanceMatrix;
   #endif
-  vec4 w = m * vec4(position, 1.); vP = w.xyz; vN = normalize(mat3(m) * normal); vUv = uv; vT = tint; vS = (uShadeM * vec4(vP + vN * .06, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+  vec4 w = m * vec4(position, 1.); vP = w.xyz; vN = normalize(mat3(m) * normal); vUv = uv; vT = tint; vS = (uShadeM * vec4(vP + vN * .06, 1.)).xyz; gl_Position = projectionMatrix * (viewMatrix * w); }`;
 const VARY = 'varying vec3 vP, vN, vS; varying vec2 vUv; varying vec4 vT;';
 export function mat(frag, uniforms = {}, o = {}) { return new THREE.ShaderMaterial({ uniforms: { ...G, ...uniforms }, vertexShader: o.vert || VERT, fragmentShader: LIB + VARY + frag, ...o.set, defines: o.defines || {} }); }
 
