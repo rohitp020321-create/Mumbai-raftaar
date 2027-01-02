@@ -1,6 +1,6 @@
 """Buildings for every other road, in families: python homes.py out_folder [family ...]
    h-flats.bin, h-towers.bin, h-glass.bin, h-stone.bin, h-village.bin: same layout as city.bin. Front faces -x (the road), z runs along the road, y is up, metres, x = 0 is the front.
-   Kinds: 0 plaster (painted per copy), 1 picture from fronts.py, 2 plain, 3 window pattern, 5 metal, 15 glass wall, 16 shop sign, 17 roof tiles, 18 stone blocks, 19 corrugated sheet, 20 second paint."""
+   Kinds: 0 plaster (painted per copy), 1 picture from fronts.py, 2 plain, 3 window pattern, 5 metal, 15 glass wall, 16 shop sign, 17 roof tiles, 18 stone blocks, 19 corrugated sheet, 20 second paint, 21 coloured light."""
 import sys, json, os, struct, time, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); out = sys.argv[1]
 if not os.path.exists(f'{out}/windows.json'): json.dump({'x': [0, 1, 1, 1, 1, 1]}, open(f'{out}/windows.json', 'w'))
@@ -198,7 +198,7 @@ def tower(seed, W, D, floors, far, pod=3, pat=0, notch=1.8, plans=('wbbw', 'wvw'
     return s.done()
 
 
-def glass(seed, pts, floors, far, style=0, crown='plain', fh=3.6, fins=0, lob=6.4, roofs=None, sign=True, slant=0.):
+def glass(seed, pts, floors, far, style=0, crown='plain', fh=3.6, fins=0, lob=6.4, roofs=None, sign=True, slant=0., neon='up'):
     """Offices behind a wall of glass."""
     s = H(pts, seed, far); R = np.random.default_rng(seed); top = s.up = lob + floors * fh; n = len(s.E); D, W = s.D, s.W; cv = np.array(pts); cen = cv.mean(0)
     for e in range(n):
@@ -226,6 +226,8 @@ def glass(seed, pts, floors, far, style=0, crown='plain', fh=3.6, fins=0, lob=6.
         for e in range(n): u0, u1 = s.E[e]; [s.band(u0, u1, top + 1.6 + i * .9, .28, .1, (.55, .56, .57), ends=False, kind=5) for i in range(5 if not far else 2)]
         [s.post(p[0], p[1], top, top + 6.2, .3, STEEL, 5) for p in cv]
     if crown == 'mast': s.bar((D / 2, top, 0), (D / 2, top + 22, 0), .35, .35, STEEL, 5); s.block(D / 2 - .4, D / 2 + .4, top + 22, top + 22.6, -.4, .4, (1, .05, .03), 4); s.block(D * .25, D * .75, top, top + 6, -W * .3, W * .3, W1, 15)
+    # lines of coloured light along some edges, see kind 21
+    for q0, q1 in ({0: [], 1: [], 2: []} if not neon else {'up': [((p[0], lob, p[1]), (p[0], lift(p), p[1])) for p in cv if p[0] < D * .5], 'rim': [((*cv[i][:1], lift(cv[i]) + .2, cv[i][1]), (*cv[(i + 1) % n][:1], lift(cv[(i + 1) % n]) + .2, cv[(i + 1) % n][1])) for i in range(n)], 'belt': [((cv[i][0], y, cv[i][1]), (cv[(i + 1) % n][0], y, cv[(i + 1) % n][1])) for y in np.linspace(lob, top, 4)[1:] for i in range(n)]}[neon]) or (): s.bar(q0, q1, .34, .34, W1, 21)
     if sign: a, b = s.E[max(range(n), key=lambda e: -s.fn[e][0] * s.l[e])]; m = (a + b) / 2; w = min(9, (b - a) * .7); s.sign(m - w / 2, m + w / 2, top - 2.6, top - .4, .3, firm=True)
     return s.done()
 
@@ -343,7 +345,7 @@ BLUE, GREY, GREEN = (.05, .19, .42), (.34, .35, .36), (.07, .27, .19)
 FAM = {
  'flats': [('flat0', lambda far: flats(1, 15, 13, 4, ('bg', 's', 'gb'), far)), ('flat1', lambda far: flats(2, 18, 14, 6, ('eg', 'vsv', 'ge'), far, stripes=True)), ('flat2', lambda far: flats(3, 21, 14, 5, ('gbg', 'sv', 'gbg'), far, cover=BLUE, split=(.40, .2, .40))), ('flat3', lambda far: flats(4, 17, 14, 7, ('ge', 'gs', 'eg'), far, wing=1.2)), ('flat4', lambda far: flats(5, 20, 14, 3, ('bgg', 's', 'gwb'), far, wing=0, cover=GREY)), ('flat5', lambda far: flats(6, 16, 12, 2, ('gb', 'g', 'bg'), far, wing=0, cover=GREEN)), ('flat6', lambda far: flats(7, 22, 14, 7, ('gegg', 'vs', 'ggeg'), far, wing=1.0, split=(.41, .18, .41), stripes=True))],
  'towers': [('tow0', lambda far: tower(21, 24, 17, 12, far, 0, 1, plans=('wwww', 'wvw', 'wvw'), crown='none', low=6)), ('tow1', lambda far: tower(22, 26, 18, 18, far, 2, 1, plans=('wbbw', 'wvw', 'wbw'), crown='frame')), ('tow2', lambda far: tower(23, 24, 18, 25, far, 3, 0, plans=('wbbw', 'bb', 'wbw'), crown='step')), ('tow3', lambda far: tower(24, 30, 20, 33, far, 4, 0, notch=2.6, plans=('bwwb', 'bvb', 'wbw'), crown='frame')), ('tow4', lambda far: tower(25, 28, 20, 43, far, 4, 0, plans=('bbbb', 'wvw', 'bwb'), crown='sail'))],
- 'glass': [('gls0', lambda far: glass(31, R4(28, 20), 7, far, 2, 'plain', fins=3.2)), ('gls1', lambda far: glass(32, bow(30, 20), 14, far, 0, 'screen')), ('gls2', lambda far: glass(33, R4(28, 21, 5), 24, far, 1, 'mast')), ('gls3', lambda far: glass(34, R4(32, 22), 34, far, 0, 'plain', fins=6.4, slant=12)), ('gls4', lambda far: glass(35, R4(24, 20, 3), 17, far, 3, 'screen', fins=1.6))],
+ 'glass': [('gls0', lambda far: glass(31, R4(28, 20), 7, far, 2, 'plain', fins=3.2, neon='belt')), ('gls1', lambda far: glass(32, bow(30, 20), 14, far, 0, 'screen', neon='rim')), ('gls2', lambda far: glass(33, R4(28, 21, 5), 24, far, 1, 'mast', neon='rim')), ('gls3', lambda far: glass(34, R4(32, 22), 34, far, 0, 'plain', fins=6.4, slant=12)), ('gls4', lambda far: glass(35, R4(24, 20, 3), 17, far, 3, 'screen', fins=1.6, neon='belt'))],
  'stone': [('sto0', lambda far: stone(41, 19, 17, 3, 5, far, ('arch1', 'sash1', 'arch2'), False, 'left', None, 'hip')), ('sto1', lambda far: stone(42, 24, 17, 3, 7, far, ('arch3', 'arch3', 'sash2'), True, None, 'gable', 'hip')), ('sto2', lambda far: stone(43, 28, 17, 4, 8, far, ('sash1', 'arch2', 'sash1', 'sash2'), False, 'both', None, 'flat', fh=3.7)), ('sto3', lambda far: stone(44, 22, 17, 3, 6, far, ('sash2', 'sash1'), False, None, 'gable', 'flat', arcade=False, gf=4.4)), ('sto4', lambda far: stone(45, 32, 17, 3, 9, far, ('arch2', 'arch1', 'arch2'), False, 'right', 'gable', 'hip'))],
  'village': [('house0', lambda far: house(51, 10, 7.5, far)), ('house1', lambda far: house(52, 12, 8, far, hipped=True)), ('house2', lambda far: house(53, 9, 7.5, far, two=True)), ('hut0', lambda far: hut(61, 6.4, far)), ('hut1', lambda far: hut(62, 6.2, far, True, roof=(.34, .34, .34))), ('hut2', lambda far: hut(63, 7.2, far, True, roof=(.30, .15, .08))), ('hut3', lambda far: hut(65, 5.4, far, roof=(.36, .36, .35))), ('shed0', lambda far: shed(71, 34, 22, 8.5, far)), ('shed1', lambda far: shed(72, 42, 26, 9, far, (.10, .22, .34), 4, True)), ('shed2', lambda far: shed(73, 24, 16, 6.5, far, (.42, .24, .14), 2)), ('bun0', lambda far: bungalow(81, far)), ('bun1', lambda far: bungalow(82, far, 13))],
 }

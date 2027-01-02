@@ -54,7 +54,7 @@ void main(){
   { float damp = smoothstep(.35, .75, z.b * .5 + (1. - high) * .6); alb *= mix(.78, .52, damp); L.y = mix(L.y, .42, damp * .8); }
   #endif
   float rough = clamp(L.y - (high - .5) * .25, .2, 1.), sun = sunAt(vS); n = bump(n, vP, vUv, (na.rg - .5) * 2. * L.z / (1. + far * .022));
-  vec3 c = shine(alb, n, v, rough, 0., vT.a, sun); c += alb * L.w * uSunC * sun * .35 * pow(max(dot(-v, uSun), 0.), 4.); c += alb * (uLamp * uLit * vM.w * 2.2 + beam(vP, n)); gl_FragColor = vec4(haze(c, vP), 1.); }`;
+  vec3 c = shine(alb, n, v, rough, 0., vT.a, sun); c += alb * L.w * uSunC * sun * .35 * pow(max(dot(-v, uSun), 0.), 4.); c += alb * (street(vP, n, uLamp * uLit * vM.w * 1.5) + beam(vP, n)); gl_FragColor = vec4(haze(c, vP), 1.); }`;
 
 /* Kerbs, pavements, walls and bridge concrete. uv: metres across or up, metres along. mark: photo, painted stripes (1 yellow and black, 2 white and black, 3 red and white), -, lamp light. */
 export const WALL = `${HELP} ${STACK}
@@ -67,18 +67,24 @@ void main(){ vec3 v = cameraPosition - vP; float far = length(v); v /= far; vec3
   #ifdef WET
   { float damp = smoothstep(.3, .7, z.b * .6 + n.y * .35); alb *= mix(.8, .5, damp); rough = mix(rough, .3, damp); }
   #endif
-  n = bump(n, vP, q, (b.rg - .5) * 2. * L.z / (1. + far * .02)); float o = open(vUv.y), sun = sunAt(vS) * smoothstep(.75, 1., o); vec3 col = shine(alb, n, v, rough, 0., vT.a * mix(.06, 1., o), sun) + alb * (uLamp * uLit * vM.w * 2.2 * o + beam(vP, n) + INDOOR * (1. - o) * .6); gl_FragColor = vec4(mix(col, haze(col, vP), o), 1.); }`;
+  n = bump(n, vP, q, (b.rg - .5) * 2. * L.z / (1. + far * .02)); float o = open(vUv.y), sun = sunAt(vS) * smoothstep(.75, 1., o); vec3 col = shine(alb, n, v, rough, 0., vT.a * mix(.06, 1., o), sun) + alb * (street(vP, n, uLamp * uLit * vM.w * 1.5) * o + beam(vP, n) + INDOOR * (1. - o) * .6); gl_FragColor = vec4(mix(col, haze(col, vP), o), 1.); }`;
 /* Crash rails and railings. */
-export const STEEL = `${HELP} uniform sampler2D tV; varying vec4 vM; void main(){ vec3 v = normalize(cameraPosition - vP), n = normalize(vN); if (!gl_FrontFacing) n = -n; float d = texture2D(tV, vUv / 3.1).g; vec3 alb = vT.rgb * mix(.7, 1.1, d); float o = open(vUv.y), sun = sunAt(vS) * smoothstep(.75, 1., o), rough = mix(.5, .34, d); vec3 c = shine(alb, n, v, rough, .75, vT.a * mix(.12, 1., o), sun) + alb * (uLamp * uLit * vM.w * 2. + beam(vP, n)); gl_FragColor = vec4(mix(c, haze(c, vP), o), 1.); }`;
+export const STEEL = `${HELP} uniform sampler2D tV; varying vec4 vM; void main(){ vec3 v = normalize(cameraPosition - vP), n = normalize(vN); if (!gl_FrontFacing) n = -n; float d = texture2D(tV, vUv / 3.1).g; vec3 alb = vT.rgb * mix(.7, 1.1, d); float o = open(vUv.y), sun = sunAt(vS) * smoothstep(.75, 1., o), rough = mix(.5, .34, d); vec3 c = shine(alb, n, v, rough, .75, vT.a * mix(.12, 1., o), sun) + alb * (street(vP, n, uLamp * uLit * vM.w * 1.5) * o + beam(vP, n)); gl_FragColor = vec4(mix(c, haze(c, vP), o), 1.); }`;
 
 /* The road. uv: metres across from the middle of your side, metres along. uRoad: half width, where the far side's mirror line is, the middle of the divider. uRow: rows of lamps (across, gap, first one, strength). */
 export const ROADS = `${HELP} uniform sampler2D tA, tW, tV; uniform samplerCube uLive; uniform float uNear; uniform vec3 uEye; uniform vec4 uRoad, uRow[4]; uniform float uLanes;
-vec3 lamps(float x, float s){ float e = 0.; for (int i = 0; i < 4; i++) { vec4 r = uRow[i]; if (r.w <= 0.) continue; float d = mod(s - r.z + r.y * .5, r.y) - r.y * .5, a = x - r.x, k = 70. / (70. + d * d + a * a * 1.3); e += r.w * k * k * k; } return uLamp * uLit * e; }
+vec3 lamps(float x, float s){ float e = 0.; for (int i = 0; i < 4; i++) { vec4 r = uRow[i]; if (r.w <= 0.) continue; float d = mod(s - r.z + r.y * .5, r.y) - r.y * .5, a = x - r.x, k = 90. / (90. + (d * d + a * a) * .85); e += r.w * k * k; } return uLamp * uLit * e; }
+#ifdef WET
+/* Street lamps mirrored in a wet road: long streaks, because a nearly flat look stretches every ripple. across and along: which way those run in the world. */
+vec3 streaks(vec2 r, vec3 n, vec3 v, mat2 M, float rough){ float e = 0.; vec3 R = reflect(-v, n); vec2 q = r + M * R.xz * (8.7 / max(R.y, .05)); float a = max(rough, .09), a2 = a * a * a * a;
+  for (int i = 0; i < 4; i++) { vec4 w = uRow[i]; if (w.w <= 0.) continue; float k0 = floor((q.y - w.z) / w.y + .5); for (float j = -1.; j < 1.5; j++) { float y = w.z + (k0 + j) * w.y, g = clamp((y - q.y) / (1.5 * w.y), -1., 1.); g = 1. - g * g; vec2 o = (vec2(w.x, y) - r) * M; vec3 L = vec3(o.x, 8.7, o.y); float d2 = dot(L, L); L *= inversesqrt(d2); vec3 h = normalize(L + v); float nh = max(dot(n, h), 0.), t = nh * nh * (a2 - 1.) + 1., F = .02 + .98 * pow(1. - max(dot(v, h), 0.), 5.); e += min(a2 / (t * t) * F / max(dot(n, v), .06) * .25, 30.) * g * g * 75. / d2; } }
+  return uLamp * uLit * e; }
+#endif
 float bar(float x, float h, float w){ return max(0., min(x + w * .5, h) - max(x - w * .5, -h)) / w; }
 float run(float y, float d, float p){ return floor(y / p) * d + min(fract(y / p) * p, d); }
 vec3 seen(vec3 p, vec3 r, float rough){ vec3 m = mirror(r, rough); if (uNear < .5) return m; vec3 d = normalize(p + r * 30. - uEye); return textureLod(uLive, d, clamp(log2(rough * rough * 190. + .5), 0., 6.5)).rgb; }
 void main(){
-  vec3 v = normalize(cameraPosition - vP), n = normalize(vN); vec2 r = vUv; vec3 pools = lamps(r.x, r.y); vec2 fw = max(fwidth(vUv), vec2(.004)), gx = dFdx(vUv), gy = dFdy(vUv); if (r.x > uRoad.z) r.x = uRoad.y - r.x; float far = length(cameraPosition - vP), k = mod(floor(r.y / 72.), 2.) < .5 ? 1. : -1.;
+  vec3 v = normalize(cameraPosition - vP), n = normalize(vN); vec2 r = vUv; vec3 pools = street(vP, vec3(0., 1., 0.), lamps(r.x, r.y)); vec2 fw = max(fwidth(vUv), vec2(.004)), gx = dFdx(vUv), gy = dFdy(vUv); if (r.x > uRoad.z) r.x = uRoad.y - r.x; float far = length(cameraPosition - vP), k = mod(floor(r.y / 72.), 2.) < .5 ? 1. : -1.;
   vec3 a = texture2D(tA, r / 2.6).rgb, b = texture2D(tA, r.yx / 9.7 + .37).rgb; float N = uLanes, u = r.x / 3.4 + N * .5, lane = clamp(floor(u), 0., N - 1.), f = (u - lane - .5) * 3.4, slot = N < 3.5 ? lane - 1. : lane < .5 ? -1. : lane > N - 1.5 ? 1. : 0.;
   vec2 wq = vec2((slot * 3.4 + f) * k / 11.2 + .5, r.y / 72. + (N > 3.5 ? lane * .27 : 0.)), wd = vec2(1. / 11.2, 1. / 72.); vec3 w = textureGrad(tW, wq, gx * wd, gy * wd).rgb; vec4 z = texture2D(tV, vP.xz / 23.), y = texture2D(tV, vP.xz / 6.1 + .2);
   float stone = a.b * 2. * mix(1., b.b * 2., .55), dash = (run(r.y + fw.y * .5, 3., 9.) - run(r.y - fw.y * .5, 3., 9.)) / fw.y, e = floor(u + .5), paint = e > .5 && e < N - .5 ? bar((u - e) * 3.4, .065, fw.x) * dash : 0.; paint = min(paint + bar(abs(r.x) - uRoad.x + .36, .075, fw.x), 1.) * smoothstep(.20, .62, a.b + (w.r - .5) * .9 + b.b * .35);
@@ -89,8 +95,12 @@ void main(){
   alb = mix(alb, vec3(.60, .59, .55) * (.74 + .26 * stone), paint * .9); vec2 bm = (a.rg - .5) * mix(bumpy, .5, paint) / (1. + far * .03); float o = open(vUv.y), sun = sunAt(vS) * smoothstep(.75, 1., o), ao = vT.a; vec3 c;
   #ifdef WET
   { float low = 1. - clamp((abs(f) - .5) * 1.1, 0., 1.), pud = smoothstep(.56, .70, z.b * .62 + y.r * .22 + low * .05 + smoothstep(.9, .1, uRoad.x - abs(r.x)) * .22) * o; float film = mix(.72, 1., pud) * mix(.35, 1., o); alb *= mix(1., .42, film); rough = mix(rough, mix(.30 - .10 * w.b, .045, pud), film);
-    vec2 drop = vec2(0.); for (int i = 0; i < 2; i++) { vec2 p = vP.xz * (i == 0 ? 2.1 : 3.3) + float(i) * 7.3, g = floor(p), h = fract(p) - .5; float t = fract(uT * 1.3 + hash(g)), d = length(h), w2 = sin((d - t * .5) * 46.) * smoothstep(.09, .0, abs(d - t * .5)) * (1. - t); drop += h / max(d, .03) * w2; } bm *= 1. - pud; n = bump(n, vP, r, bm); n = normalize(n + vec3(drop.x, 0., drop.y) * .10 * pud / (1. + far * .06) + vec3(y.r - .5, 0., y.g - .5) * .022);
-    float nv = clamp(dot(n, v), .001, 1.), nl = max(dot(n, uSun), 0.), F = .02 + .98 * pow(1. - nv, 5.); vec3 R = reflect(-v, n); R.y = abs(R.y); c = alb * (skyLight(n) * ao * mix(.15, 1., o) + uSunC * nl * sun) + seen(vP, R, rough) * mix(.04, F, film) * mix(1., .85, pud) * mix(.25, 1., o) + uSunC * sun * glint(n, v, max(rough, .12), vec3(.03)); }
+    vec2 drop = vec2(0.);
+    #ifdef RAIN
+    for (int i = 0; i < 2; i++) { vec2 p = vP.xz * (i == 0 ? 2.1 : 3.3) + float(i) * 7.3, g = floor(p), h = fract(p) - .5; float t = fract(uT * 1.3 + hash(g)), d = length(h), w2 = sin((d - t * .5) * 46.) * smoothstep(.09, .0, abs(d - t * .5)) * (1. - t); drop += h / max(d, .03) * w2; }
+    #endif
+    bm *= 1. - pud; n = bump(n, vP, r, bm); n = normalize(n + vec3(drop.x, 0., drop.y) * .10 * pud / (1. + far * .06) + vec3(y.r - .5, 0., y.g - .5) * .022);
+    float nv = clamp(dot(n, v), .001, 1.), nl = max(dot(n, uSun), 0.), F = .02 + .98 * pow(1. - nv, 5.); vec3 R = reflect(-v, n); R.y = abs(R.y); c = alb * (skyLight(n) * ao * mix(.15, 1., o) + uSunC * nl * sun) + seen(vP, R, rough) * mix(.04, F, film) * mix(1., .85, pud) * mix(.25, 1., o) + uSunC * sun * glint(n, v, max(rough, .12), vec3(.03)); if (uLit > .1) { vec2 jx = dFdx(vP.xz), jy = dFdy(vP.xz); float det = jx.x * jy.y - jx.y * jy.x; c += streaks(vUv, n, v, mat2(gx, gy) * mat2(jy.y, -jx.y, -jy.x, jx.x) * (1. / det), rough) * o; } }
   #else
   n = bump(n, vP, r, bm); c = shine(alb, n, v, rough, 0., ao * mix(.05, 1., o), sun);
   #endif
@@ -129,7 +139,7 @@ void main(){ vec3 v = normalize(cameraPosition - vP), n = normalize(vN); if (!gl
   #else
   vec3 w = abs(n); vec2 q = w.y > .7 ? vP.xz : vec2(w.x > w.z ? vP.z : vP.x, vP.y); float c = dot(texture2D(tC, q / 2.9).rgb, vec3(1.5)), rough = mix(.84, .22, vG.x); alb *= mix(1., c, .55) * mix(.72, 1.08, texture2D(tV, w.y > .7 ? q / 11. : vec2(q.x / 3.1, q.y / 37.)).g);
   #endif
-  float ao = .86 + .14 * n.y, o = vG.y > 0. ? exp(-vG.y * .085) : 1., sun = sunAt(vS) * smoothstep(.75, 1., o); vec3 k = shine(alb, n, v, rough, 0., ao * mix(.10, 1., o), sun) + alb * (vT.a * mix(.9, 2.6, max(uLit, 1. - o)) * (1. + step(1.5, vT.a) * 3.) + beam(vP, n) + INDOOR * (1. - o) * .5); gl_FragColor = vec4(mix(k, haze(k, vP), o), 1.); }`;
+  float ao = .86 + .14 * n.y, o = vG.y > 0. ? exp(-vG.y * .085) : 1., sun = sunAt(vS) * smoothstep(.75, 1., o); vec3 k = shine(alb, n, v, rough, 0., ao * mix(.10, 1., o), sun) + alb * (vT.a * mix(.9, 2.6, max(uLit, 1. - o)) * (1. + step(1.5, vT.a) * 3.) + street(vP, n) * o + beam(vP, n) + INDOOR * (1. - o) * .5); gl_FragColor = vec4(mix(k, haze(k, vP), o), 1.); }`;
 
 /* Falling water: streaks that run down the sheet, thin at the sides. uv: across 0 to 1, metres down. */
 export const FALL = `uniform sampler2D tV; void main(){ float x = vUv.x, y = vUv.y; vec4 a = texture2D(tV, vec2(x * .9, y * .035 - uT * .32)), b = texture2D(tV, vec2(x * 2.3 + .3, y * .08 - uT * .55)); float side = smoothstep(0., .22, x) * smoothstep(1., .78, x), m = side * smoothstep(.30, .74, a.a * .5 + b.r * .55 + side * .12); if (m < .02) discard; vec3 c = vec3(.78, .82, .84) * (skyLight(normalize(vec3(vN.x, .7, vN.z))) * 1.05 + uSunC * .25 * sunAt(vS)); gl_FragColor = vec4(haze(c, vP), m * .92); }`;

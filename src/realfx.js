@@ -1,5 +1,6 @@
 /* Smoke, dust, sparks, coin glints and finish-line confetti for the realistic look.
-   The game throws the same bits in both looks; here each kind moves and is drawn in its own way. */
+   The game throws the same bits in both looks; here each kind moves and is drawn in its own way.
+   Also the light that vehicles throw on the road at night. */
 import * as THREE from '../vendor/three.js';
 import { G, LIB } from './realgl.js';
 /* Where a bit covers the picture it also clears the "this is scenery" mark, so the camera's blur leaves it sharp. */
@@ -50,4 +51,27 @@ export class Bits {
     }
     this.geo.instanceCount = n; this.mesh.visible = n > 0; if (n) for (const a of Object.values(this.a)) a.needsUpdate = true;
   }
+}
+
+/* After dark every vehicle lights the road: white ahead, a little red behind. On a wet road its lamps are mirrored as long streaks. */
+const MANY = 200, GLARE_V = `attribute vec4 at, way, hue; uniform vec4 uFog; varying vec2 q; varying vec4 c; void main(){
+  q = position.xy * 2.; float l = length(cameraPosition - at.xyz); c = vec4(hue.rgb * mix(1., .15, 1. - exp(-pow(l * uFog.x, 1.35))), hue.a); vec3 p;
+  if (hue.a < .5) { vec3 f = vec3(way.x, 0., way.y); p = at.xyz + f * q.y * at.w + vec3(-f.z, 0., f.x) * q.x * way.z; }
+  else { /* a mirrored lamp lies as deep under the road as the lamp stands above it, and shows where the line to it meets the road */
+    vec3 m = vec3(at.x, 2. * at.w - at.y, at.z), to = cameraPosition - m; vec2 s = normalize(vec2(-to.z, to.x)); m.xz += s * q.x * (way.x + l * .0016); m.y = min(m.y + q.y * way.y * (1. + l * .035), at.w - .02); p = mix(cameraPosition, m, (cameraPosition.y - at.w) / max(cameraPosition.y - m.y, .01)); }
+  gl_Position = projectionMatrix * (viewMatrix * vec4(p, 1.)); gl_Position.z -= .0005 * gl_Position.w; }`;
+const GLARE = `varying vec2 q; varying vec4 c; void main(){ float a; if (c.a < .5) { float y = q.y * .5 + .5, x = q.x / mix(.30, 1., y); a = exp(-x * x * 2.6) * smoothstep(0., .10, y) * pow(1. - y, 1.5) * smoothstep(1., .8, abs(q.x)); } else { float y = 1. - q.y * q.y; a = exp(-q.x * q.x * 5.) * y * y; } gl_FragColor = vec4(c.rgb * a, 0.); }`;
+export class Glare {
+  constructor() {
+    const g = this.geo = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); this.a = ['at', 'way', 'hue'].map(k => { const a = new THREE.InstancedBufferAttribute(new Float32Array(MANY * 4), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); return a; });
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { uFog: G.uFog }, vertexShader: GLARE_V, fragmentShader: GLARE, side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 4; this.f = new THREE.Vector3(); this.n = 0;
+  }
+  one(at, way, hue) { if (this.n >= MANY) return; const i = this.n++; this.a[0].setXYZW(i, ...at); this.a[1].setXYZW(i, ...way); this.a[2].setXYZW(i, ...hue); }
+  /* L: where the lamps are. k: how dark it is. wet: how much the road mirrors. mine: the player's own beam is real light already. */
+  car(o, L, eye, k, wet, mine) {
+    const p = o.position, d = Math.hypot(p.x - eye.x, p.z - eye.z); if (d > 340) return; const f = this.f.set(0, 0, -1).applyQuaternion(o.quaternion), l = Math.hypot(f.x, f.z) || 1, x = f.x / l, z = f.z / l, y = p.y + 0.05, seen = (eye.x - p.x) * x + (eye.z - p.z) * z > 0, brake = Math.min(1, o.userData.brake?.value ?? o.userData.brake ?? 0);
+    if (!mine) { const a = 9 - L.nose, b = 0.055 * k; this.one([p.x + x * a, y, p.z + z * a, 9], [x, z, 3.4 + L.wide, 0], [b, b * 0.93, b * 0.8, 0]); } { const a = L.end + 1.9, b = (0.014 + 0.05 * brake) * k; this.one([p.x - x * a, y, p.z - z * a, 1.9], [-x, -z, L.wide + 1.1, 0], [b, b * 0.06, b * 0.03, 0]); }
+    if (wet > 0) { const [a, h, c] = seen ? L.front : L.back, e = wet * k, u = -c; for (const s of a > 0.12 ? [-1, 1] : [0]) { const X = p.x + x * u - z * a * s, Z = p.z + z * u + x * a * s; this.one([X, p.y + h, Z, p.y], seen ? [0.34, 1.9, 0, 0] : [0.30, 1.1, 0, 0], seen ? [0.9 * e, 0.84 * e, 0.72 * e, 1] : [(0.42 + brake) * e, 0.03 * e, 0.015 * e, 1]); } }
+  }
+  show() { this.geo.instanceCount = this.n; this.mesh.visible = this.n > 0; if (this.n) for (const a of this.a) a.needsUpdate = true; this.n = 0; }
 }

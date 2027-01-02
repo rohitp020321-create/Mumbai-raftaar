@@ -27,7 +27,7 @@ void main(){ vec3 p = spot.xyz, d = cameraPosition - p; d.y = 0.; float l = max(
 const FAR = `uniform sampler2D tC, tN; varying vec3 vR, vF; varying vec2 vQ; varying vec4 vH;
 void main(){ vec4 c = texture2D(tC, vUv), m = texture2D(tN, vUv); vec2 d = fwidth(vUv) * 1024.; float a = c.a * (1. + max(0., .5 * log2(dot(d, d) * .5 + 1e-5)) * .22); a = (a - .46) / max(fwidth(a), .004) + .5; if (a < .08) discard;
   vec3 k = m.xyz * 2. - 1., n = normalize(vR * k.x + vec3(0., 1., 0.) * k.y + vF * k.z), v = normalize(cameraPosition - vP), alb = c.rgb * c.rgb * mix(vec3(1.), vH.rgb, smoothstep(.02, .10, c.g - c.r * .8)) * mix(.84, 1.16, vQ.x); if (vH.a > .02) { vec2 g = vUv * 260., e = fract(g) - .5; alb = mix(alb, vH.rgb * .5, step(hash(floor(g) + vQ.x * 91.), vH.a) * smoothstep(.02, .10, c.g - c.r * .8)); }
-  float ao = m.a * mix(.55, 1., smoothstep(.0, .5, vQ.y)), f = dot(n, uSun), nv = abs(dot(n, v)); vec3 o = alb * (skyLight(n) * ao * 1.05 + uSunC * mix(.45, 1., ao) * (max(f, 0.) * .85 + max(-f, 0.) * .40 * vec3(1.15, 1.2, .45) + .08)) + mirror(reflect(-v, n), .6) * (.02 + .12 * pow(max(0., 1. - nv), 4.)) * ao * .5; gl_FragColor = vec4(haze(o, vP), clamp(a, 0., 1.)); }`;
+  float ao = m.a * mix(.55, 1., smoothstep(.0, .5, vQ.y)), f = dot(n, uSun), nv = abs(dot(n, v)); vec3 o = alb * (street(vP, vec3(0., .5, 0.)) * .7 + skyLight(n) * ao * 1.05 + uSunC * mix(.45, 1., ao) * (max(f, 0.) * .85 + max(-f, 0.) * .40 * vec3(1.15, 1.2, .45) + .08)) + mirror(reflect(-v, n), .6) * (.02 + .12 * pow(max(0., 1. - nv), 4.)) * ao * .5; gl_FragColor = vec4(haze(o, vP), clamp(a, 0., 1.)); }`;
 export class Woods {
   constructor() { this.p = []; this.l = []; this.h = []; }
   /* near: a real model stands here too, so the picture steps back when you come close. */
@@ -55,7 +55,7 @@ void main(){ vec4 t = texture2D(tF, vUv); vec2 d = fwidth(vUv) * 1024.; float a 
   #ifdef WET
   alb *= .82;
   #endif
-  vec3 c = alb * (skyLight(n) * ao + uSunC * sun * mix(.35, 1., ao) * (max(dot(n, uSun), 0.) * .8 + .12 + back * .5) + beam(vP, n) * .8) + mirror(reflect(-v, n), .6) * .015 * ao; gl_FragColor = vec4(haze(c, vP), clamp(a, 0., 1.)); }`;
+  vec3 c = alb * (skyLight(n) * ao + uSunC * sun * mix(.35, 1., ao) * (max(dot(n, uSun), 0.) * .8 + .12 + back * .5) + street(vP, n) * mix(.3, 1., ao) + beam(vP, n) * .8) + mirror(reflect(-v, n), .6) * .015 * ao; gl_FragColor = vec4(haze(c, vP), clamp(a, 0., 1.)); }`;
 /* Cards for one stretch of road. rows: long strips of crop instead of single plants. */
 export class Bed {
   constructor(rows) { this.rows = rows; this.p = []; this.l = []; }
@@ -85,7 +85,7 @@ void main(){ vec3 v = cameraPosition - vP; float far = length(v); v /= far; vec3
   #ifdef WET
   alb *= .6; rough = .4;
   #endif
-  n = bump(n, vP, q, (b.rg - .5) * 2.2 * L.z / (1. + far * .03)); gl_FragColor = vec4(haze(shine(alb, n, v, rough, 0., ao, sunAt(vS)) + alb * beam(vP, n), vP), 1.); }`;
+  n = bump(n, vP, q, (b.rg - .5) * 2.2 * L.z / (1. + far * .03)); gl_FragColor = vec4(haze(shine(alb, n, v, rough, 0., ao, sunAt(vS)) + alb * (beam(vP, n) + street(vP, n)), vP), 1.); }`;
 export const rocky = (stack, side, layer, lays, sea, wet) => mat(ROCK(lays), { ...side, ...stack, uLayer: { value: layer }, uSea: { value: sea } }, { vert: ROCK_V, defines: wet ? { WET: '' } : {} });
 /* A ball knocked about into a stone one metre across, flat side down. fine: how often its faces are split. */
 export function stone(seed, fine) {

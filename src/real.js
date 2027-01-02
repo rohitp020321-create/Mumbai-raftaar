@@ -7,7 +7,7 @@ import { RealWorld, prints, realItems } from './realcity.js';
 import { RealRoad, LOOKS } from './realroad.js';
 import { ROADSIDE } from './realland.js';
 import { Stage, readCity } from './realkit.js';
-import { Bits } from './realfx.js';
+import { Bits, Glare } from './realfx.js';
 import { shoot } from './realgreen.js';
 import { ROUTES } from './data.js';
 import { readModel, readFleet, Fleet, makeRealCar, makeRealBike, thin, carLight } from './realcar.js';
@@ -33,9 +33,9 @@ export const SKIES = {
   monsoon: { sun: [20, 48], sunC: [0.2, 0.2, 0.2], gain: 0.7, disc: [0, 0, 0, 0], fog: [0.003, 0.95, 0.98, 0], lit: 0.7, soft: 3, film: { exp: 1.2, glow: 0.08 } },
   mist: { sun: [30, 46], sunC: [0.25, 0.25, 0.24], gain: 0.85, disc: [0, 0, 0, 0], fog: [0.0048, 1, 1, 0], lit: 0.4, soft: 3, film: { exp: 1.2, glow: 0.07 } },
   pink: { sun: [-72, 4], sunC: [3.0, 1.35, 0.6], gain: 0.8, calm: 0.35, disc: [26, 12, 5, 1], fog: [0.0013, 0.95, 0.95, 0], lit: 0.8, soft: 2.4, film: { exp: 0.85, glow: 0.08 } },
-  dusk: { sun: [-62, 3.4], sunC: [0.7, 0.24, 0.08], gain: 0.45, calm: 0.6, disc: [0, 0, 0, 0], fog: [0.0012, 0.95, 0.95, 0], lit: 1, soft: 2.6, beam: 0.9, film: { exp: 1.0, glow: 0.09 } },
-  blue: { sun: [-128, 20], sunC: [0, 0, 0], gain: 0.35, calm: 0.45, disc: [0, 0, 0, 0], fog: [0.001, 0.9, 0.94, 0], lit: 1, cool: true, beam: 1, film: { exp: 1.0, glow: 0.09 } },
-  night: { sun: [20, 40], sunC: [0, 0, 0], gain: 0.12, calm: 0.4, disc: [0, 0, 0, 0], fog: [0.0012, 0.9, 0.94, 0], lit: 1, cool: true, beam: 1.2, film: { exp: 1.2, glow: 0.1 } },
+  dusk: { sun: [-62, 3.4], sunC: [0.7, 0.24, 0.08], gain: 0.45, calm: 0.6, disc: [0, 0, 0, 0], fog: [0.0012, 0.95, 0.95, 0], lit: 1, soft: 2.6, beam: 0.9, lamp: [0.95, 0.60, 0.29], halo: 0.14, film: { exp: 1.05, glow: 0.09 } },
+  blue: { sun: [-128, 20], sunC: [0, 0, 0], gain: 0.35, calm: 0.45, disc: [0, 0, 0, 0], fog: [0.001, 0.9, 0.94, 0], lit: 1, cool: true, beam: 1.2, lamp: [1.05, 1.08, 1.12], halo: 0.06, film: { exp: 1.05, glow: 0.10 } },
+  night: { sun: [20, 40], sunC: [0, 0, 0], gain: 0.12, calm: 0.4, disc: [0, 0, 0, 0], fog: [0.0012, 0.9, 0.94, 0], lit: 1, cool: true, beam: 1.8, lamp: [1.35, 1.36, 1.4], halo: 0.05, film: { exp: 1.2, glow: 0.12 } },
 };
 for (const s of Object.values(SKIES)) { const d = { gain: 1, vivid: 0.12, fill: 1, floor: 1, lit: 0, soft: 1 }; for (const k in d) s[k] ??= d[k]; s.lamp ??= (s.cool ? [0.44, 0.45, 0.46] : [0.55, 0.34, 0.16]); if (s.cool) s.hue ??= [0.93, 0.97, 1]; s.film = { glow: 0.05, tone: [1.0, 1.36, 1.2, 0.01], ...s.film }; }
 
@@ -75,7 +75,7 @@ export class RealView extends View {
   constructor(canvas) {
     super(canvas); const r = this.renderer; this.film = new Film(r); this.marine = store.name; this.sky = new Sky({ base: store.base, k: store.k }, store.info, store.set); this.sky.use(r);
     this.fleet = new Fleet(store.fleet); this.scene.add(this.fleet.group); this.plainShadow = this.shadow.material; this.softShadow = new THREE.ShaderMaterial({ uniforms: { race: { value: 0 } }, vertexShader: UNDER_V, fragmentShader: UNDER, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor });
-    this.fx = new Bits(); this.scene.add(this.fx.mesh);
+    this.fx = new Bits(); this.glare = new Glare(); this.scene.add(this.fx.mesh, this.glare.mesh);
     this.cube = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); this.eye = new THREE.CubeCamera(0.4, 700, this.cube); this.eye.layers.set(2); this.face = 0;
   }
   get real() { return this.world instanceof Stage; }
@@ -106,9 +106,11 @@ export class RealView extends View {
     if (!this.real || this.look === 'comic') { super.draw(); return; }
     const full = this.tier > 1, c = this.cam.position; this.softShadow.uniforms.race.value = this.race ? 1 : 0; if (this.me) thin(this.me, !!this.race && !this.tier); for (const o of [this.cop, ...(this.race ? this.foes || [] : [])]) if (o) thin(o, !this.tier || o.position.distanceTo(c) > (full ? 45 : 26));
     carLight.uNear.value = full ? 1 : 0; this.lightMat.uniforms.linear.value = 1;
-    this.fleet.draw([...this.live.values(), ...this.oncoming.map(c => c.o)], this.cam, full ? 30 : 16, this.t - (this.ft ?? this.t)); this.ft = this.t; if (full) this.mirror(); G.uShade.value = full ? this.world.sun.shadow.map?.depthTexture || null : null; const v = this.race?.player.v || 0, f = store.set.film; if (this.world.eye) this.world.eye.value.copy(this.eye.position);
+    const W = this.world, ps = this.race?.player.s ?? this.at ?? 0, cars = [...this.live.values(), ...this.oncoming.map(c => c.o)], own = [this.me, this.cop, ...(this.race ? this.foes || [] : [])].filter(Boolean); if (W.tunnels?.length) { for (const o of cars) o.userData.dark = W.darkAt(o.position, ps); for (const o of own) if (o.userData.inside) o.userData.inside.value = W.darkAt(o.position, ps); } else for (const o of cars) o.userData.dark = 0;
+    { const k = Math.max(store.set.beam || 0, (W.dim || 0) * 0.5), e = this.cam.position, wet = W.wet && 'WET' in W.wet ? 1 : 0; if (k > 0.2) { for (const o of cars) if (o.visible && o.parent) this.glare.car(o, this.fleet.lamps(o.userData.fleet), e, k, wet); for (const o of own) if (o.visible && o.parent && o.userData.lamps) this.glare.car(o, o.userData.lamps, e, k, wet, o === this.me); } this.glare.show(); }
+    this.fleet.draw(cars, this.cam, full ? 30 : 16, this.t - (this.ft ?? this.t)); this.ft = this.t; if (full) this.mirror(); G.uShade.value = full ? this.world.sun.shadow.map?.depthTexture || null : null; const v = this.race?.player.v || 0, f = store.set.film; if (this.world.eye) this.world.eye.value.copy(this.eye.position);
     { const me = this.me, dim = this.world.dim || 0, b = ROADSIDE, k = Math.max(store.set.beam || 0, dim * 0.5); b.uBeamP.value.w = me ? k : 0; if (me && k) { const d = this.ahead ||= new THREE.Vector3(); d.set(0, 0, -1).applyQuaternion(me.quaternion); b.uBeamD.value.set(d.x, d.y, d.z, 0); b.uBeamP.value.set(me.position.x + d.x * 1.6, me.position.y + 0.7, me.position.z + d.z * 1.6, k); } }
-    this.film.render(this.scene, this.cam, { samples: this.tier ? 4 : 0, exp: f.exp, glow: f.glow, tone: f.tone, move: full && v > 8 && !this.still ? 0.35 : 0, t: this.t });
+    this.film.render(this.scene, this.cam, { samples: this.tier ? 4 : 0, exp: f.exp * (1 + (W.dim || 0) * 0.45), glow: f.glow, tone: f.tone, move: full && v > 8 && !this.still ? 0.35 : 0, t: this.t });
   }
   loadRoute(route) {
     if (this.world && this.world.route !== route && this.real !== this.can(route)) this.drop();

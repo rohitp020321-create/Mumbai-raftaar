@@ -7,11 +7,12 @@ const V3 = () => ({ value: new THREE.Vector3() });
 export const G = {
   uT: { value: 0 }, uEnv: { value: null }, uSun: V3(), uSunC: V3(), uSH: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) }, uFog: { value: new THREE.Vector4(0.0011, 1, 0.9, 0) },
   uShade: { value: null }, uShadeM: { value: new THREE.Matrix4() }, uShadePx: { value: new THREE.Vector4(1 / 2048, 1 / 1024, 1, 0) }, uLamp: V3(), uLit: { value: 1 },
+  uStreet: { value: null }, uStreetO: { value: new THREE.Vector4(0, 0, 0, 0) }, uStreetA: V3(),
 };
 
 export const LIB = `
 #define PI 3.14159265
-uniform float uT, uLit; uniform samplerCube uEnv; uniform vec3 uSun, uSunC, uSH[9], uLamp; uniform vec4 uFog, uShadePx; uniform highp sampler2DShadow uShade;
+uniform float uT, uLit; uniform samplerCube uEnv; uniform vec3 uSun, uSunC, uSH[9], uLamp; uniform vec4 uFog, uShadePx, uStreetO; uniform vec3 uStreetA; uniform sampler2D uStreet; uniform highp sampler2DShadow uShade;
 float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
 float hash(vec2 p){ vec3 q = fract(p.xyx * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 /* Soft light arriving from the whole sky and the ground, by the way a surface faces. */
@@ -32,6 +33,9 @@ float sunAt(vec3 q){
   return mix(1., s, smoothstep(0., .06, m) * uShadePx.w); }
 /* Distance fades into whatever the sky looks like behind it. */
 vec3 haze(vec3 c, vec3 p){ vec3 d = p - cameraPosition; float l = length(d); d /= l; float f = (1. - exp(-pow(l * uFog.x, 1.35))) * uFog.z; vec3 h = textureLod(uEnv, normalize(vec3(d.x, max(d.y, 0.) * .6 + .06, d.z)), 3.4).rgb * uFog.y; return mix(c, h, f); }
+/* Light from street lamps and shop fronts, out of a small map that travels with the camera (see RealRoad.glow). past: what to use beyond its edge. */
+vec3 street(vec3 p, vec3 n, vec3 past){ if (uStreetO.z <= 0.) return past; vec2 q = (p.xz - uStreetO.xy) * uStreetO.z, e = min(q, 1. - q); float m = smoothstep(0., .08, min(e.x, e.y)); if (m <= 0.) return past; vec4 t = textureLod(uStreet, q, 0.); float h = max(0., p.y - uStreetO.w - (t.a * 96. - 32.) - 5.); return mix(past, t.rgb * t.rgb * 4. * (.62 + .38 * n.y) / (1. + h * h * .02), m); }
+vec3 street(vec3 p, vec3 n){ float h = max(0., p.y - cameraPosition.y - 4.); return street(p, n, uStreetA * (.62 + .38 * n.y) / (1. + h * h * .02)); }
 /* Lay a bump picture over a surface without needing stored tangents. */
 vec3 bump(vec3 n, vec3 p, vec2 uv, vec2 b){ vec3 dp1 = dFdx(p), dp2 = dFdy(p); vec2 d1 = dFdx(uv), d2 = dFdy(uv); vec3 p2 = cross(dp2, n), p1 = cross(n, dp1), t = p2 * d1.x + p1 * d2.x, u = p2 * d1.y + p1 * d2.y; float k = inversesqrt(max(max(dot(t, t), dot(u, u)), 1e-20)); return normalize(t * (b.x * k) + u * (b.y * k) + n); }
 /* Everything that is not a car: colour, facing, gloss, how open to the sky, how sunny. */

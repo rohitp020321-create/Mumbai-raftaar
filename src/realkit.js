@@ -31,7 +31,7 @@ export const SEA = `uniform sampler2D tN; void main(){ vec3 d = vP - cameraPosit
 
 /* Buildings, lamps, people and street furniture. mark: kind, window number.
    kinds: 0 plaster, 1 window picture, 2 plain paint, 3 tower wall, 4 lamp, 5 metal, 6 bark, 7 leaves (own material), 8 shirt, 9 trousers, 10 skin, 11 hair and shoes, 12 printed board, 13 gold, 14 water.
-   Only with FRONTS, the buildings of the other roads: 15 glass wall, 16 shop board, 17 roof tiles, 18 cut stone, 19 corrugated sheet, 20 second paint. Each copy can have a paint of its own. */
+   Only with FRONTS, the buildings of the other roads: 15 glass wall, 16 shop board, 17 roof tiles, 18 cut stone, 19 corrugated sheet, 20 second paint, 21 coloured light. Each copy can have a paint of its own. */
 export const HOUSEV = `uniform mat4 uShadeM; uniform float uT; attribute vec4 tint, mark; varying vec3 vP, vN, vS; varying vec2 vUv; varying vec4 vT, vM;
 #ifdef BLOOM
 varying vec3 vB;
@@ -94,12 +94,12 @@ void main(){
   else if (kind == 15.) { /* a wall of glass: panes that each lean a hair differently, floor bands between, rooms behind */
     vec2 q = vUv * 2., P = id < 1.5 ? vec2(1.6, 3.6) : vec2(1.28, 3.6), c = floor(q / P), f = q - c * P, w = fwidth(q); if (id > 2.5) { P = vec2(1.6, 40.); c = vec2(floor(q.x / P.x), 0.); f = vec2(q.x - c.x * P.x, 2.); }
     float band = id > 2.5 ? 0. : bar(f.y, .95, w.y), far = smoothstep(.35, .9, max(w.x / P.x, w.y / P.y)), line = max(bar(min(f.x, P.x - f.x), .035, w.x), id > 2.5 ? 0. : max(bar(min(f.y, P.y - f.y), .04, w.y), bar(abs(f.y - .95), .03, w.y))); line *= 1. - far * .75; band = mix(band, .26, far);
-    vec2 room = vec2(floor(c.x / 3.) + id * 7., c.y); float a = hash(room + seed), b = hash(c + seed * 3.1), blind = step(b, .24) * step(1.6 + a * 1.4, f.y) * (1. - band);
+    vec2 room = vec2(floor(c.x / 3.) + id * 7., c.y); float a = hash(room + seed), b = hash(c + seed * 3.1), blind = mix(step(b, .24) * step(1.6 + a * 1.4, f.y), .11, far) * (1. - band), blur = smoothstep(.3, .95, max(w.x / (3. * P.x), w.y / P.y));
     vec3 tone = id < .5 ? vec3(.050, .075, .095) : id < 1.5 ? vec3(.045, .085, .070) : id < 2.5 ? vec3(.085, .065, .045) : vec3(.10, .15, .16), frame = id < 1.5 ? vec3(.30, .32, .33) : vec3(.05, .05, .052);
     alb = mix(mix(vec3(.022, .026, .030), vec3(.26, .25, .22), blind * .8), tone * vT.rgb * 1.5, band); alb = mix(alb, frame, line);
     vec3 m = normalize(n + (vec3(hash(c + 3.1 + seed), hash(c + 7.7 + seed), hash(c + 1.3 + seed)) - .5) * .022 * (1. - far)); float nv = max(dot(m, v), .02), F = mix(.20, 1., pow(1. - nv, 5.)); vec3 tint_ = mix(vec3(1.), vT.rgb * 1.25, .55);
-    vec3 r = reflect(-v, m); r.y = max(r.y, -.25); glow = warmth(a) * step(a, .40) * (1. - band) * (1. - line) * (.25 + .75 * smoothstep(.6, 3.3, f.y)) * (.5 + .7 * b) * uLit * .62;
-    vec3 c2 = alb * (skyLight(n) * ao + uSunC * sun * max(dot(n, uSun), 0.) * .5) + mirror(r, .05) * tint_ * F * (1. - line * .8) * (.30 + .70 * ao) + uSunC * sun * glint(m, v, .13, vec3(.16)) * (1. - line) * .8 + glow; gl_FragColor = vec4(haze(c2, vP), 1.); return; }
+    vec3 r = reflect(-v, m); r.y = max(r.y, -.25); glow = mix(warmth(a) * step(a, .40) * (.5 + .7 * mix(b, .5, far)), vec3(.90, .83, .74) * .34, blur) * (1. - band) * (1. - line) * mix(.25 + .75 * smoothstep(.6, 3.3, f.y), .66, far) * uLit * .62;
+    vec3 c2 = alb * (skyLight(n) * ao + uSunC * sun * max(dot(n, uSun), 0.) * .5) + mirror(r, .05) * tint_ * F * (1. - line * .8) * (.30 + .70 * ao) + uSunC * sun * glint(m, v, .13, vec3(.16)) * (1. - line) * .8 + glow + alb * street(vP, n) * ao; gl_FragColor = vec4(haze(c2, vP), 1.); return; }
   else if (kind == 16.) { /* a shop board, another one for every shop */
     vec2 q = vUv * 2., dx = dFdx(q) / vec2(4., 8.), dy = dFdy(q) / vec2(4., 8.); float k = id > 250.5 ? 26. + floor(hash(vec2(seed, 2.3)) * 5.99) : floor(hash(vec2(seed + id * .37, id * 1.7)) * 25.99); vec2 u = (vec2(mod(k, 4.), floor(k / 4.)) + vec2(clamp(q.x, .004, .996), 1. - clamp(q.y, .01, .99))) / vec2(4., 8.); vec3 t = textureGrad(tS, vec2(u.x, 1. - u.y), dx, -dy).rgb; alb = t * t * .8; rough = .5; glow = alb * uLit * (.35 + 1.6 * step(hash(vec2(id, seed)), .6)); }
   else if (kind == 17.) { /* Mangalore tiles: every row lies over the one below */
@@ -109,6 +109,8 @@ void main(){
     vec2 B = id < .5 ? vec2(.84, .42) : vec2(.40, .21), q = vUv * 2., k; float row = floor(q.y / B.y); k = vec2(q.x / B.x + mod(row, 2.) * .5 + hash(vec2(row, 4.)) * .2, q.y / B.y); vec2 c = floor(k), f = fract(k) * B, w = fwidth(q); float far = smoothstep(.2, .7, max(w.x / B.x, w.y / B.y)), d = min(min(f.x, B.x - f.x), min(f.y, B.y - f.y)), joint = bar(d, .011, max(w.x, w.y)) * (1. - far), t = hash(c), u = hash(c + 17.), g = grime(q, seed);
     float grain = dot(texture2D(tC, q / 1.7 + t).rgb, vec3(1.5)); alb = vT.rgb * mix(mix(vec3(.66, .63, .62), vec3(1.16, 1.10, 1.), t), vec3(.92, .88, .83), far) * mix(vec3(1.), vec3(.86, .92, 1.02), u * .5) * mix(.62, 1.12, grain) * mix(.52, 1.05, g); alb = mix(alb, vT.rgb * .40, joint * .8); rough = .9;
     vec2 e = vec2(smoothstep(.03, .0, f.x) - smoothstep(.03, .0, B.x - f.x), smoothstep(.03, .0, f.y) - smoothstep(.03, .0, B.y - f.y)); n = bump(n, vP, q, (-e * .55 + (vec2(u, t) - .5) * .10) * (1. - far)); }
+  else if (kind == 21.) { /* a line of coloured light along an edge, on about two buildings in three */
+    float a = hash(vec2(seed, 8.1)), b = hash(vec2(seed, 2.9)); vec3 t = b < .26 ? vec3(.10, .72, 1.) : b < .46 ? vec3(1., .12, .55) : b < .64 ? vec3(1., .48, .08) : b < .82 ? vec3(.75, .88, 1.) : vec3(.42, .22, 1.); alb = vec3(.30, .31, .32); metal = .4; glow = t * step(a, .68) * uLit * uLit * 3.2; }
   else if (kind == 19.) { /* corrugated sheet, rusting from the overlaps */
     vec2 q = vUv * 2.; float p = q.x / .083, w = fwidth(p), k = 1. - smoothstep(.22, .75, w), lap = fract(q.x / .83), r = smoothstep(.92, .55, dot(texture2D(tC, vec2(q.x / 3.1, q.y / 9.) + seed).rgb, vec3(1.5)) - .35 * smoothstep(.06, .0, min(lap, 1. - lap))); alb = vT.rgb * (.92 + .14 * sin(p * 6.2832) * k) * (.8 + .3 * hash(vec2(floor(q.x / .83), seed))); alb = mix(alb, vec3(.16, .062, .026), r * .62); n = bump(n, vP, q, vec2(cos(p * 6.2832) * .62 * k, 0.)); metal = .25 * (1. - r); rough = mix(.45, .85, r); }
   #endif
@@ -124,7 +126,7 @@ void main(){
   else if (kind == 14.) { alb = vec3(.035, .030, .024); rough = .06; }
   else if (kind == 4.) { alb = vec3(.5); glow = vT.rgb * uLit * 14.; }
   else { alb = vT.rgb; if (kind == 5.) { metal = .8; rough = .42; } else rough = .55; }
-  vec3 c = shine(alb, n, v, rough, metal, ao, sun) + glow;
+  vec3 c = shine(alb, n, v, rough, metal, ao, sun) + glow + alb * (1. - metal) * (.35 + .65 * ao) * street(vP, n);
   if (glass > .01) { vec3 m = normalize(n + (vec3(hash(vec2(id, seed)), hash(vec2(seed, id)), hash(vec2(id + 3., seed))) - .5) * .05); float nv = max(dot(m, v), .02), F = .05 + .95 * pow(1. - nv, 5.); c = c * (1. - F * glass) + (mirror(reflect(-v, m), .08) * F * 1.5 + uSunC * sun * glint(m, v, .16, vec3(.05))) * glass * (.35 + .65 * ao); }
   gl_FragColor = vec4(haze(c, vP), 1.); }`;
 /* Palm fronds and bushes: a picture with holes. Light comes through them as well as off them. */
@@ -139,11 +141,11 @@ void main(){
   { vec2 g = vUv * vec2(64., 48.), e = fract(g) - .5; alb = mix(alb, vB * mix(.6, 1.15, hash(floor(g) + 5.)), step(hash(floor(g) + floor(vM.w * 91.)), .46) * smoothstep(.55, .3, length(e))); }   /* a tree in flower */
   #endif
   float ao = vT.a, sun = sunAt(vS), f = dot(n, uSun), nv = abs(dot(n, v));
-  vec3 c = alb * (skyLight(n) * ao * 1.05 + uSunC * sun * mix(.45, 1., ao) * (max(f, 0.) * .85 + max(-f, 0.) * .55 * vec3(1.15, 1.2, .45) + .10)) + mirror(reflect(-v, n), .5) * (.02 + .18 * pow(max(0., 1. - nv), 4.)) * ao * .6;
+  vec3 c = alb * (street(vP, vec3(0., .6, 0.)) * mix(.4, 1., ao) + skyLight(n) * ao * 1.05 + uSunC * sun * mix(.45, 1., ao) * (max(f, 0.) * .85 + max(-f, 0.) * .55 * vec3(1.15, 1.2, .45) + .10)) + mirror(reflect(-v, n), .5) * (.02 + .18 * pow(max(0., 1. - nv), 4.)) * ao * .6;
   gl_FragColor = vec4(haze(c, vP), clamp(a, 0., 1.)); }`;
 /* Lamp glow: a soft star that never gets smaller than a couple of dots, so the far shore still twinkles. */
 export const HALOV = `attribute vec4 spot, hue; uniform vec2 uRim; uniform vec4 uFog; varying vec2 q; varying vec3 c; void main(){ q = position.xy * 2.; vec4 p = viewMatrix * vec4(spot.xyz, 1.); float l = length(p.xyz), r = max(spot.w, l * .0042), dim = spot.w / r; p.xyz *= 1. - min(.6, .1 * l) / l; p.xy += q * r; c = hue.rgb * hue.rgb * hue.a * 6. * max(dim * dim, .10) * mix(1., .22, 1. - exp(-pow(l * uFog.x, 1.35))); gl_Position = projectionMatrix * p; }`;
-export const HALO = `varying vec2 q; varying vec3 c; void main(){ float d = dot(q, q); if (d > 1.) discard; float f = 1. - d; gl_FragColor = vec4(c * (f * f * f * .35 + pow(f, 24.) * 2.), 0.); }`;
+export const HALO = `uniform float uSoft; varying vec2 q; varying vec3 c; void main(){ float d = dot(q, q); if (d > 1.) discard; float f = 1. - d; gl_FragColor = vec4(c * (f * f * f * uSoft + pow(f, 24.) * 2.), 0.); }`;
 
 /* Small builder for lamps, posts, railings and plain blocks, in the same form as the building file. */
 export class Kit {
@@ -198,11 +200,11 @@ export class Herd {
 export class Stage {
   /* Materials every road shares: buildings and street things, leaves, lamp glows. */
   paints(prints) {
-    const t = this.store, v = x => ({ value: x }); return { house: this.keep(mat(HOUSE, { tC: v(t.plasterC), tW: v(t.winC), tL: v(t.winL), uTower: v(t.towers), tP: v(prints) }, { vert: HOUSEV })), leaf: this.keep(mat(LEAF, { tF: v(t.leaf) }, { vert: HOUSEV, defines: { WIND: '.09' }, set: { side: THREE.DoubleSide, alphaToCoverage: true } })), bush: this.keep(mat(LEAF, { tF: v(t.leaf) }, { vert: HOUSEV, set: { side: THREE.DoubleSide, alphaToCoverage: true } })), cut: this.keep(new THREE.MeshDepthMaterial({ map: t.leaf, alphaTest: 0.4, side: THREE.DoubleSide })), halo: this.keep(new THREE.ShaderMaterial({ uniforms: { uRim: v(new THREE.Vector2(1, 1)), uFog: G.uFog }, vertexShader: HALOV, fragmentShader: HALO, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, transparent: true, depthWrite: false })) };
+    const t = this.store, v = x => ({ value: x }); return { house: this.keep(mat(HOUSE, { tC: v(t.plasterC), tW: v(t.winC), tL: v(t.winL), uTower: v(t.towers), tP: v(prints) }, { vert: HOUSEV })), leaf: this.keep(mat(LEAF, { tF: v(t.leaf) }, { vert: HOUSEV, defines: { WIND: '.09' }, set: { side: THREE.DoubleSide, alphaToCoverage: true } })), bush: this.keep(mat(LEAF, { tF: v(t.leaf) }, { vert: HOUSEV, set: { side: THREE.DoubleSide, alphaToCoverage: true } })), cut: this.keep(new THREE.MeshDepthMaterial({ map: t.leaf, alphaTest: 0.4, side: THREE.DoubleSide })), halo: this.keep(new THREE.ShaderMaterial({ uniforms: { uRim: v(new THREE.Vector2(1, 1)), uFog: G.uFog, uSoft: v(t.set.halo ?? 0.35) }, vertexShader: HALOV, fragmentShader: HALO, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, transparent: true, depthWrite: false })) };
   }
   keep(...o) { this.own.push(...o); return o[0]; }
   lights() {
-    const s = this.store.set, d = this.sky.dir, { group } = this; const sky = this.store.info.up, hemi = new THREE.HemisphereLight(new THREE.Color(...sky), new THREE.Color(...sky).multiplyScalar(0.25), 2.6), sun = new THREE.DirectionalLight(new THREE.Color(...s.sunC), 3.1); sun.position.copy(d); group.add(hemi, sun, sun.target); this.sun = sun; this.hemi = hemi; this.base = [sun.intensity, hemi.intensity];
+    G.uStreetO.value.set(0, 0, 0, 0); G.uStreetA.value.set(0, 0, 0); const s = this.store.set, d = this.sky.dir, { group } = this; const sky = this.store.info.up, hemi = new THREE.HemisphereLight(new THREE.Color(...sky), new THREE.Color(...sky).multiplyScalar(0.25), 2.6), sun = new THREE.DirectionalLight(new THREE.Color(...s.sunC), 3.1); sun.position.copy(d); group.add(hemi, sun, sun.target); this.sun = sun; this.hemi = hemi; this.base = [sun.intensity, hemi.intensity];
     const q = sun.shadow.camera; this.low = d.y < 0.35; if (this.low) { q.left = -62; q.right = 62; q.top = 30; q.bottom = -13; } else { q.left = -48; q.right = 48; q.top = 30; q.bottom = -30; } q.near = 20; q.far = 420; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; G.uShadeM.value = sun.shadow.matrix;
     AIR.skyTop.value.setRGB(...sky).multiplyScalar(0.8); AIR.skyLow.value.setRGB(...sky); AIR.skyDown.value.setRGB(...sky).multiplyScalar(0.12); AIR.sunDir.value.copy(d); AIR.sunCol.value.setRGB(...s.sunC);
     group.add(this.sky.dome); this.sky.dome.layers.enable(2);
