@@ -16,6 +16,10 @@ const BIKE_L = 2.0, BIKE_W = 0.7;
 const AHEAD = 420, BEHIND = 70, TRAFFIC_MAX = 30;
 /* A chase starts when wild riding fills the heat, lasts this many seconds, and pays or costs this many rupees. */
 export const CHASE = { near: 0.17, bump: 0.2, crash: 0.25, cool: 0.012, last: 17, grab: 1.4, reward: 300, fine: 200, most: 2 };
+/* Endless Ride: crawling along with the traffic would be a safe way to go on for ever, so it brings the police as well.
+   Seconds under this share of the bike's top speed before they warn you, and before they come. Under `stop`, in metres a second,
+   they have caught you once they are there. */
+export const CRAWL = { under: 0.55, warn: 4, come: 8, stop: 10 };
 /* Endless Ride: metres of free lane for each car, after this many metres of riding. Starts easy, never stops getting thicker. */
 export const room = m => Math.max(46, 300 / (1 + m / 2200));
 
@@ -40,7 +44,7 @@ export class Race {
     /* The road draws from its own stream, and each car from its own again, so the same seed puts the same
        cars on the road however you ride. Challenges depend on this. */
     this.seed = seed >>> 0; this.rand = rng(seed); this.road = rng(this.seed ^ 0x5bd1e995); this.slots = 0;
-    this.police = police; this.heat = 0; this.cop = null; this.chases = 0; this.cops = 0; this.trail = [];
+    this.police = police; this.heat = 0; this.slow = 0; this.cop = null; this.chases = 0; this.cops = 0; this.trail = [];
     this.edge = track.half - 0.45; this.from = from; this.to = to; this.endless = endless; this.over = '';
     this.time = 0; this.phase = 'countdown'; this.count = 3.4;
     this.events = []; this.coins = 0; this.nears = 0; this.combo = 0; this.comboT = 0; this.crashes = 0;
@@ -273,28 +277,35 @@ export class Race {
     const p = this.player, c = this.cop;
     if (!c) {
       this.heat -= Math.sign(this.heat) * CHASE.cool * dt;
+      if (this.endless) {
+        const was = this.slow; this.slow = clamp(was + (p.v < CRAWL.under * this.bike.top ? dt : -dt), 0, CRAWL.come);
+        if (was < CRAWL.warn && this.slow >= CRAWL.warn) this.emit('slow');
+        if (this.slow >= CRAWL.come) this.heat = 1;
+      }
       if (this.heat < 0.95 || this.phase !== 'race' || p.crash > 0 || p.safe > 0 || p.s < this.from + (this.endless ? 150 : 350) || p.s > this.to - (this.endless ? 500 : 850)) return;
       this.cop = { s: p.s - 42, x: p.x, v: p.v + 3, vx: 0, tx: p.x, think: 0, left: CHASE.last, grab: 0, done: 0 };
-      this.chases++; this.emit('chase'); return;
+      this.slow = 0; this.chases++; this.emit('chase'); return;
     }
-    const gap = p.s - c.s;
+    const gap = p.s - c.s, stopped = this.endless && p.v < CRAWL.stop;
     if (c.done) { /* gives up and drops back */
       c.v = Math.max(0, c.v - 13 * dt); c.vx = 0; c.s += c.v * dt; c.done += dt;
       if (c.done > 5) this.cop = null;
       return;
     }
-    const top = gap < 7 ? Math.max(4, p.v + (gap - 0.4) * 1.6) : this.bike.top * (gap > 60 ? 1.17 : 1.07);
+    let top = gap < 7 ? Math.max(stopped ? 0 : 4, p.v + (gap - 0.4) * 1.6) : this.bike.top * (gap > 60 ? 1.17 : 1.07);
+    if (stopped) top = Math.min(top, p.v + Math.sqrt(32 * Math.max(0, gap))); /* pull up beside you, not past you */
     c.v = toward(c.v, top, (c.v < top ? 11 : 20) * dt);
     if ((c.think -= dt) <= 0) { c.think = 0.2; c.tx = gap < 9 ? p.x + (p.x > 0 ? -1.15 : 1.15) : this.bestLine(c, Math.max(16, c.v * 1.7)); }
     this.weave(c, dt);
-    const near = Math.abs(p.s - c.s) < 3.4 && Math.abs(p.x - c.x) < 2.3;
+    const near = (Math.abs(p.s - c.s) < 3.4 && Math.abs(p.x - c.x) < 2.3) || (stopped && gap < 3.4);
     c.grab = near ? c.grab + dt : Math.max(0, c.grab - dt * 0.6); c.left -= dt;
     if (c.grab > CHASE.grab) {
       if (this.endless) { p.v *= 0.55; this.phase = 'finish'; this.endChase('caught'); this.end('police'); return; }
       const fine = Math.min(CHASE.fine, this.coins);
       this.coins -= fine; this.cops -= fine; this.combo = 0; p.v *= 0.55; p.shake = Math.max(p.shake, 0.5);
       this.endChase('challan', { fine });
-    } else if (c.left <= 0 || p.s - c.s > 125 || this.phase !== 'race') this.shaken();
+    } else if (c.left <= 0 && gap < 0) this.endChase('lost'); /* they rode past you: that is not getting away */
+    else if (c.left <= 0 || p.s - c.s > 125 || this.phase !== 'race') this.shaken();
   }
   shaken() { this.coins += CHASE.reward; this.cops += CHASE.reward; this.tally.shaken++; this.endChase('shaken', { coins: CHASE.reward }); }
   endChase(how, data) { this.cop.done = 0.001; this.heat = -0.3; this.emit(how, data); }

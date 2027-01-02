@@ -195,11 +195,11 @@ function onEvents(list) {
     else if (e.type === 'near') { audio.fx('near', ['bus', 'ddbus', 'truck', 'tanker', 'nmmt', 'tmt', 'st', 'trailer'].includes(e.kind)); pop(`${NEAR[Math.min(4, e.combo - 1)]} +₹${e.coins}`, 'y'); }
     else if (e.type === 'bump') { audio.fx('bump'); buzz(30); } else if (e.type === 'pothole') { audio.fx('pothole'); buzz(60); pop('Pothole!', 'r'); }
     else if (e.type === 'scrape') { const t = performance.now(); if (t - hornT > 90) { hornT = t; audio.fx('scrape'); } } else if (e.type === 'crash') { $('pops').textContent = ''; audio.fx('crash'); buzz([80, 40, 160]); big(HIT[e.why] || 'Crash!', trip ? 2200 : 1300); }
-    else if (e.type === 'watched') pop('Police are watching', 'r'); else if (e.type === 'chase') { $('tip').textContent = ''; big('Police!', 1100); buzz([60, 60, 60]); }
+    else if (e.type === 'watched') pop('Police are watching', 'r'); else if (e.type === 'slow') pop('Too slow! Police are watching', 'r'); else if (e.type === 'lost') { copOff(); pop('Police gave up'); } else if (e.type === 'chase') { $('tip').textContent = ''; big('Police!', 1100); buzz([60, 60, 60]); }
     else if (e.type === 'challan') { copOff(); audio.fx('challan'); buzz([120, 60, 120]); big(e.fine ? `Challan! ₹${e.fine}` : 'Challan!', 1500); } else if (e.type === 'shaken') { copOff(); audio.fx('vada'); pop(`Police shaken off! +₹${e.coins}`, 'y'); }
     else if (e.type === 'finish') { big(`${ord(e.place)}!`, 2200); audio.fx(e.place <= 3 ? 'win' : 'lose'); endT = 2.6; }
     else if (e.type === 'leg') { copOff(); big(`${(race.ridden / 1000).toFixed(1)} km!`, 1300); audio.fx('win'); endT = 1.1; }
-    else if (e.type === 'over') { endT = 2.4; if (e.why === 'police') { copOff(); audio.fx('challan'); buzz([120, 60, 120]); big('Caught!', 2200); } }
+    else if (e.type === 'over') { endT = 2.4; copOff(); if (e.why === 'police') { audio.fx('challan'); buzz([120, 60, 120]); big('Caught!', 2200); } }
   }
 }
 function drawGoal() {

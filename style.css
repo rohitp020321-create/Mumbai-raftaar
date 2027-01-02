@@ -79,6 +79,10 @@ em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
 .road p{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:8px;font-size:23px;font-weight:500;padding:8px 4px 0;line-height:1;font-variant-numeric:tabular-nums}
 #aim{font-size:.82em;opacity:.8}#aim.off{opacity:.4;text-decoration:line-through}
 .far .pos b{font-size:50px}.far #pos{font-variant-numeric:tabular-nums}
+/* A long ride has wide numbers: on narrow phones shrink them, and on the narrowest drop the clock, or the line jumps as digits change. */
+.far #gap{width:max-content;min-width:100%;max-width:calc(100% + 56px)}
+@media (max-width:379px) and (orientation:portrait){.far .road p{font-size:21px}}
+@media (max-width:349px) and (orientation:portrait){.far #clock{display:none}#goal{width:max-content;min-width:100%;max-width:calc(100% + 56px)}}
 #goal{justify-content:center!important;align-items:center;gap:5px;font-size:19px!important;padding-top:5px!important}#goal .star{width:18px;height:18px;margin-top:-4px;stroke-width:2.2}#goal.ok{color:var(--taxi)}#goal.ok .star{fill:var(--taxi)}#goal.off{opacity:.6;text-decoration:line-through}
 #gap{justify-content:center!important;font-size:19px!important;color:#c9efff;padding-top:5px!important}#gap:empty{display:none!important}
 #dots .gh{background:#bfeaff;border-color:#2b7fa8}

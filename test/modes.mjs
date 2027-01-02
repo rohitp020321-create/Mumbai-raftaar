@@ -53,11 +53,17 @@ function ride(bike, seed, look, { boost = true, most = 30, shy = false } = {}) {
 const a = ride(BIKES[3], 5150, 1.8), b = ride(BIKES[3], 5150, 1.8), c = ride(BIKES[0], 5150, 1.3, { boost: false }); assert.equal(a.E.at, b.E.at); assert.equal(a.over, b.over);
 { let same = 0, all = 0; for (const [id, car] of a.cars[0]) if (c.cars[0].has(id)) { all++; if (c.cars[0].get(id) === car) same++; } assert.ok(all > 20 && same === all, 'a friend meets the same traffic, on any bike'); }
 let crashed = 0, caught = 0, legs = 0, chases = 0, far = 0;
-for (let i = 0; i < 24; i++) { const r = ride(BIKES[i % 4], 900 + i * 131, 1.25 + (i % 4) * 0.2); far = Math.max(far, r.E.at); if (r.over === 'police') caught++; else if (r.over) crashed++; legs += r.E.i - 1; const n = e => r.log.filter(q => q === e).length; chases += n('chase'); assert.ok(n('crash') <= 1, 'one life'); assert.equal(n('over'), 1); assert.equal(n('challan'), 0);
+for (let i = 0; i < 24; i++) { const r = ride(BIKES[i % 4], 900 + i * 131, 1.25 + (i % 4) * 0.2); far = Math.max(far, r.E.at); if (r.over === 'police') caught++; else if (r.over) crashed++; legs += r.E.i - 1; const n = e => r.log.filter(q => q === e).length; chases += n('chase'); assert.ok(n('crash') <= 1, 'one life'); assert.equal(n('over'), 1); assert.equal(n('challan'), 0); assert.equal(n('slow'), 0, 'nobody riding properly is told off for being slow');
   assert.equal(n('leg'), r.E.i - 1); assert.ok(n('chase') - n('shaken') - n('caught') <= 1); assert.ok(Math.abs(r.E.done.reduce((s, d) => s + d.m, 0) - r.E.at) < 1e-6); assert.equal(r.E.pay, Math.round(r.E.at / 1000 * PER_KM / 10) * 10); assert.ok(r.E.time > r.E.at / 70); }
 assert.ok(crashed && legs > 20 && chases > 3, `rides go on and end (${crashed} crashes, ${caught} caught, ${legs} road changes, ${chases} chases, furthest ${km(far)} km)`);
-{ /* ride wild, then stop dead: the police must catch you, and that ends it */
-  const l = stretch(4, 0), race = new Race(new Track(l.route), BIKES[1], l.seed, { rivals: [], from: l.from, to: l.to, endless: { at: 0 } }); let t = 0; while (!race.over && t < 120) { const p = race.player; if (!race.chases) race.heat = 1; race.step(DT, { steer: Math.max(-1, Math.min(1, (race.bestLine(p, 30) - p.x) * 0.9)), brake: !!race.cop && p.v > 8 }); t += DT; } assert.equal(race.over, 'police'); assert.ok(race.events.some(e => e.type === 'caught')); assert.ok(race.coins >= 0); }
+/* No safe way to go on for ever: stand still when the police come and they have you, crawl along and they come for that. */
+const hold = (race, slow, wild) => { const log = []; let t = 0; while (!race.over && race.phase !== 'finish' && t < 90) { const p = race.player; if (wild && !race.chases) race.heat = 1; race.step(DT, { steer: Math.max(-1, Math.min(1, (race.bestLine(p, 30) - p.x) * 0.9)), brake: p.v > slow && (!wild || !!race.cop) }); t += DT; for (const e of race.events.splice(0)) log.push(e.type); if (log.includes('lost')) break; } return log; };
+for (const [i, bike] of BIKES.entries()) for (const [slow, wild] of [[0, true], [4, true], [9, true], [12, false], [bike.top * 0.5, false]]) {
+  const E = new Endless(bike, 40 + i), l = E.leg, race = new Race(new Track(l.route), bike, l.seed, E.options), log = hold(race, slow, wild), say = `${bike.name} at ${slow} m/s`;
+  assert.equal(race.over, 'police', `${say}: caught`); assert.ok(!log.includes('shaken') && race.coins >= 0, `${say}: and nothing paid for it`); if (!wild) assert.ok(log.includes('slow') && log.indexOf('slow') < log.indexOf('chase'), `${say}: warned first`);
+}
+/* In an ordinary race the police ride past someone who stops. That is no escape either. */
+for (let i = 1; i < 7; i++) { const race = new Race(new Track(ROUTES[3]), BIKES[3], i), log = hold(race, 0, true); assert.ok(log.includes('chase') && !log.includes('shaken') && !race.tally.shaken, 'standing still is not shaking them off'); }
 assert.ok(CHASE.most === 2, 'ordinary races keep their rule');
 
 /* ---------- marks: an Endless Ride sent to a friend ---------- */

@@ -26,7 +26,8 @@ offline, and keeps your progress on your own phone.
 - **Race:** finish in the top 3 to open the next road. Every road has three stars: one for winning, one for
   beating a target time, and one for a dare, such as 25 close passes or a top 3 finish without a crash.
 - **Endless Ride:** one life. The road changes every 1.5 km, the traffic keeps getting thicker, and a crash or
-  the police end it. Send your distance as a link, and your friend gets the same bike, roads and traffic.
+  the police end it. Crawling along brings the police as well. Send your distance as a link, and your friend gets
+  the same bike, roads and traffic.
 - **Daily race:** one new race a day, the same for everyone, from midnight in India. Finishing it pays a bonus
   that grows with every day in a row, up to a week.
 
