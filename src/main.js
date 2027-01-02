@@ -5,26 +5,35 @@ import { initInput, readInput, setTilt, tilting, releaseAll } from './input.js';
 import * as audio from './audio.js';
 import { Ghost, packRun, packDuel, readDuel, cleanName } from './ghost.js';
 import { CHASE } from './sim.js';
+import { WIN, FAST, DARE, STARS, STAR_PAY, dareOf, earned, fromBest, count, total, today, daily, dayName, bonus, streakOn, finishDaily, wonPaint, needPaint } from './modes.js';
+import { Endless, LEG, PER_KM, km, tens, packMark, readMark } from './endless.js';
 
-const $ = id => document.getElementById(id), KEY = 'mumbai-raftaar-v1';
-const fresh = { coins: 0, open: 1, bikes: ['chai'], bike: 'chai', paint: 0, best: {}, sound: true, music: true, ghost: true, ghosts: {}, duel: '', name: '', steer: 'pad', quality: 'auto', look: 'normal', route: 0, races: 0 };
-let save = { ...fresh }; try { save = { ...fresh, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* private mode: play without saving */ }
+const $ = id => document.getElementById(id), KEY = 'mumbai-raftaar-v1', MODES = ['race', 'endless', 'daily'];
+const fresh = { coins: 0, open: 1, bikes: ['chai'], bike: 'chai', paint: 0, best: {}, stars: {}, daily: null, far: 0, mode: 'race', sound: true, music: true, ghost: true, ghosts: {}, duel: '', mark: '', name: '', steer: 'pad', quality: 'auto', look: 'normal', route: 0, races: 0 };
+let save = { ...fresh }, grown = false; try { const was = JSON.parse(localStorage.getItem(KEY) || '{}'); grown = was.races > 0 && !was.stars; save = { ...fresh, ...was }; } catch { /* private mode: play without saving */ }
 /* A damaged or hand-edited save must never stop the game from opening. */
+const table = k => { if (!save[k] || typeof save[k] !== 'object') save[k] = {}; }; table('best'); table('stars'); table('ghosts');
 save.bikes = [...new Set(['chai', ...(Array.isArray(save.bikes) ? save.bikes : [])])].filter(id => BIKES.some(b => b.id === id)); if (!save.bikes.includes(save.bike)) save.bike = 'chai';
-save.coins = Math.max(0, Math.floor(+save.coins) || 0); save.races = Math.max(0, save.races | 0); if (!save.best || typeof save.best !== 'object') save.best = {};
-save.open = Math.max(1, Math.min(ROUTES.length, save.open | 0)); save.route = Math.max(0, Math.min(ROUTES.length - 1, save.route | 0)); save.paint = PAINTS[save.paint] ? save.paint : 0;
-/* New roads open straight away for anyone who had already won everything before them. */
+save.coins = Math.max(0, Math.floor(+save.coins) || 0); save.races = Math.max(0, save.races | 0); save.name = cleanName(typeof save.name === 'string' ? save.name : ''); if (!MODES.includes(save.mode)) save.mode = 'race';
+save.open = Math.max(1, Math.min(ROUTES.length, save.open | 0)); save.route = Math.max(0, Math.min(ROUTES.length - 1, save.route | 0)); save.far = Math.max(0, Math.min(999990, tens(+save.far || 0) * 10));
+{ const d = save.daily; if (!(d && [d.day, d.streak, d.time, d.place].every(n => n > 0) && Number.isInteger(d.day))) save.daily = null; }
+/* New roads open straight away for anyone who had already won everything before them, and wins from before there were stars count. */
 while (save.open < ROUTES.length && save.best[ROUTES[save.open - 1].id]?.place <= 3) save.open++;
-if (!save.ghosts || typeof save.ghosts !== 'object') save.ghosts = {}; save.name = cleanName(typeof save.name === 'string' ? save.name : '');
+for (const r of ROUTES) save.stars[r.id] = (save.stars[r.id] & 7) | fromBest(r, save.best[r.id]);
+const have = () => ({ stars: total(save.stars), streak: save.daily?.long | 0, endless: save.far }); if (!PAINTS[save.paint] || !wonPaint(PAINTS[save.paint], have())) save.paint = 0;
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* ignore */ } };
-const bikeOf = id => BIKES.find(b => b.id === id), mmss = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`, ord = n => n + (['th', 'st', 'nd', 'rd'][n] || 'th'), num = n => n.toLocaleString('en-IN');
 
-/* A challenge from a friend: waiting on the home screen, being raced now, or built from the last race. */
-let waiting = readDuel(save.duel, ROUTES, BIKES, routeLength), duel = null, mine = null;
-const seedNow = () => (Math.random() * 4294967296) >>> 0;
+const bikeOf = id => BIKES.find(b => b.id === id), mmss = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`, limit = t => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+const ord = n => n + (['th', 'st', 'nd', 'rd'][n] || 'th'), num = n => n.toLocaleString('en-IN'), some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`, text = (id, t) => { $(id).textContent = t; };
+const seedNow = () => (Math.random() * 4294967296) >>> 0, todays = () => daily(today(Date.now()));
 const ownGhost = r => { const g = save.ghosts[r.id], b = g && bikeOf(g.bike), run = b && Ghost.read(g.run, g.t, routeLength(r)); return run ? { run, kind: b.kind, name: 'Your best' } : null; };
 
-let view, screen = 'boot', race = null, paused = false, last = 0, shown = 0, passed = 0, hudT = 0, endT = 0, hornT = 0;
+/* From friends, waiting on the home screen: a race to win and an Endless distance to beat. */
+let waiting = readDuel(save.duel, ROUTES, BIKES, routeLength), mark = readMark(save.mark, BIKES), asked = null;
+/* Under way: duel is a friend's race or today's race, trip an Endless Ride, neither means a race of your own.
+   mine: the last ride, ready to send. replay: starts the same kind again. goal: the dare you have not done here yet. */
+let race = null, duel = null, trip = null, mine = null, replay = null, goal = null, chased = null;
+let view, screen = 'boot', paused = false, last = 0, shown = 0, passed = 0, hudT = 0, endT = 0, hornT = 0;
 
 function show(name) {
   screen = name; document.body.dataset.screen = name;
@@ -37,85 +46,147 @@ function layout() {
   if (p && ['home', 'garage'].includes(screen)) { const r = p.getBoundingClientRect(); view.panel = tall ? { x: 0, y: r.height / innerHeight / 2 - 0.04 } : { x: r.width / innerWidth / 2, y: 0 }; }
   view.resize();
 }
-let toastT; function toast(m) { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
+let toastT; function toast(m, ms = 2600) { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
 
 /* The phone's back button or edge swipe steps back one screen instead of dropping you out of a race. */
 const deep = on => { try { if (!on) { if (history.state?.deep) history.back(); } else if (!history.state?.deep) history.pushState({ deep: 1 }, ''); } catch { /* framed page */ } };
 addEventListener('popstate', () => {
-  if (!$('send').hidden) { $('send').hidden = true; deep(true); } else if (!$('duel').hidden) $('duel').hidden = true; else if (!$('settings').hidden) $('s-done').click(); else if (screen === 'race' && paused) $('quit').click();
+  if (!$('send').hidden) { $('send').hidden = true; if (screen !== 'home') deep(true); } else if (!$('duel').hidden) $('duel').hidden = true; else if (!$('settings').hidden) $('s-done').click(); else if (screen === 'race' && paused) { $('quit').click(); if (screen === 'end') deep(true); }
   else if (screen === 'race') { pause(true); deep(true); } else if (screen === 'garage' || screen === 'end') home();
 });
 /* Tilt riders hardly touch the screen, so keep it from dimming mid-race. */
 let lock = null;
 async function awake(on) { if (window.top !== window) return; try { if (on && (!lock || lock.released)) lock = (await navigator.wakeLock?.request('screen')) ?? null; else if (!on && lock) { const l = lock; lock = null; await l.release(); } } catch { /* not supported, or battery saver */ } }
 
-/* ---------- home ---------- */
+/* ---------- home: three ways to ride ---------- */
 let loadT;
-function loadWorld(i, then) { const r = ROUTES[i]; clearTimeout(loadT); if (view.track?.route === r) { then?.(); return; } $('load').classList.add('on'); $('loadname').textContent = r.name; loadT = setTimeout(() => { view.loadRoute(r); $('load').classList.remove('on'); last = 0; then?.(); }, 120); }
+function card(r, big = '') { $('loadbig').textContent = big || 'मुंबई'; $('loadbig').lang = big ? 'en' : 'mr'; text('loadname', r.name); $('load').classList.add('on'); }
+function loadWorld(r, then, big) { clearTimeout(loadT); if (view.track?.route === r) { $('load').classList.remove('on'); then?.(); return; } card(r, big); loadT = setTimeout(() => { view.loadRoute(r); $('load').classList.remove('on'); last = 0; then?.(); }, 120); }
+/* The road behind the panel. Endless Ride keeps whichever is there. */
+const pictured = () => (save.mode === 'daily' ? todays().route : save.mode === 'endless' && view.track ? view.track.route : ROUTES[shown]);
+/* Flicking through roads should not load every one on the way. */
+function soon() { const r = pictured(); clearTimeout(loadT); if (view.track?.route === r) $('load').classList.remove('on'); else { card(r); loadT = setTimeout(() => loadWorld(r), 260); } }
 function home() {
-  race = duel = null; paused = false; awake(false); deep(false); audio.stopEngine(); view.home('home'); view.setBike(bikeOf(save.bike), PAINTS[save.paint]); drawRoute(); show('home'); loadWorld(shown);
+  race = duel = trip = null; paused = false; awake(false); deep(false); audio.stopEngine(); view.home('home'); view.setBike(bikeOf(save.bike), PAINTS[save.paint]); drawHome(); show('home'); loadWorld(pictured());
 }
-function drawRoute() {
-  const r = ROUTES[shown], locked = shown >= save.open, best = save.best[r.id];
-  $('r-count').textContent = `Route ${shown + 1} of ${ROUTES.length}, ${r.area}`; $('r-local').textContent = r.local; $('r-name').textContent = r.name; $('r-line').textContent = `${r.from} to ${r.to}`;
-  $('r-km').textContent = `${(routeLength(r) / 1000).toFixed(1)} km`; $('r-mood').textContent = r.mood; $('r-prize').textContent = `₹${num(r.prize)} to win`;
-  $('r-best').textContent = locked ? `Finish in the top 3 on ${ROUTES[shown - 1].name} to open this route` : best ? `Best: ${ord(best.place)} in ${mmss(best.time)}` : 'Not raced yet';
-  $('duel-open').hidden = !waiting; if (waiting) $('duel-open').textContent = `Beat ${waiting.name}'s ${mmss(waiting.time)}`;
-  $('ride').disabled = locked; $('ride').textContent = locked ? 'Locked' : 'Ride'; $('coins').textContent = $('coins2').textContent = num(save.coins);
+function setMode(m) { if (m === save.mode) return; save.mode = m; store(); drawHome(); layout(); soon(); }
+function turnRoute(d) { if (save.mode !== 'race') return; shown = (shown + d + ROUTES.length) % ROUTES.length; audio.fx('tap'); drawHome(); layout(); soon(); }
+
+const STAR = $('stars').previousElementSibling.outerHTML;
+/* What each star on a road takes. under: a line below each. add: the ones just won. */
+function starBox(id, route, under, add = 0) {
+  const bits = save.stars[route.id]; $(id).innerHTML = [[WIN, 'Win'], [FAST, `Under ${limit(route.star.time)}`], [DARE, dareOf(route).tag]].map(([b, t], i) => `<li class="${bits & b ? 'on' : ''}${add & b ? ' new' : ''}" aria-label="${t}, ${bits & b ? 'won' : 'not won yet'}">${STAR}<b>${t}</b>${under[i] ? `<span>${under[i]}</span>` : ''}</li>`).join('');
 }
-function turnRoute(d) { shown = (shown + d + ROUTES.length) % ROUTES.length; audio.fx('tap'); drawRoute(); layout(); $('load').classList.add('on'); $('loadname').textContent = ROUTES[shown].name; clearTimeout(loadT); loadT = setTimeout(() => loadWorld(shown), 260); if (view.track?.route === ROUTES[shown]) { clearTimeout(loadT); $('load').classList.remove('on'); } }
+function drawHome() {
+  const m = save.mode, T = todays(), did = save.daily?.day === T.day ? save.daily : null, r = m === 'daily' ? T.route : ROUTES[shown], locked = m === 'race' && shown >= save.open, was = save.best[r.id], dots = [waiting, mark || !save.far, !did];
+  $('home').dataset.mode = m; [...$('modes').children].forEach((b, i) => { b.setAttribute('aria-pressed', String(b.dataset.mode === m)); b.classList.toggle('dot', !!dots[i]); });
+  text('coins', num(save.coins)); text('coins2', num(save.coins)); text('stars', `${total(save.stars)}/${STARS}`);
+  $('r-stars').hidden = m !== 'race' || locked; $('ride').disabled = locked; text('ride', locked ? 'Locked' : 'Ride');
+  let head, facts, best = '', dare = '';
+  if (m === 'race') {
+    head = [`Route ${shown + 1} of ${ROUTES.length}<span class="soft">, ${r.area}</span>`, r.local, r.name, `${r.from} to ${r.to}, ${(routeLength(r) / 1000).toFixed(1)} km`]; facts = [`~${r.mood}`, `₹${num(r.prize)} to win`];
+    if (locked) best = `Finish in the top 3 on ${ROUTES[shown - 1].name} to open this route`; else starBox('r-stars', r, was ? [`Best: ${ord(was.place)}`, `Best: ${mmss(was.time)}`] : []);
+    if (waiting) dare = `Beat ${waiting.name}'s ${mmss(waiting.time)}`;
+  } else if (m === 'endless') {
+    head = ['One crash and it is over', 'थांबायचं नाही', 'Endless Ride', `A new road every ${LEG / 1000} km, and the traffic keeps getting thicker`]; facts = [`₹${PER_KM} a kilometre`];
+    best = save.far ? `Your best: ${km(save.far)} km` : 'How far can you go?'; if (mark) dare = `Beat ${mark.name}'s ${km(mark.m)} km`;
+  } else {
+    const on = streakOn(save.daily, T.day), left = Math.ceil(((T.day + 1) * 86400000 - 19800000 - Date.now()) / 60000);
+    head = [dayName(T.day), 'आजची शर्यत', r.name, `Everyone gets the ${T.bike.name} and the same traffic today`]; facts = did ? [`Streak: ${some(on, 'day')}`, `~New race in ${left > 59 ? `${Math.floor(left / 60)} h ` : ''}${left % 60} min`] : [...(on ? [`Streak: ${some(on, 'day')}`] : []), `₹${num(bonus(on + 1))} bonus for finishing`];
+    best = did ? `Your best today: ${ord(did.place)} in ${mmss(did.time)}` : on ? `Finish it to make it ${on + 1} days in a row` : 'Finish it to start a streak'; if (did) dare = 'Challenge a friend';
+  }
+  ['r-count', 'r-local', 'r-name', 'r-line'].forEach((id, i) => { $(id).innerHTML = head[i]; }); $('r-facts').innerHTML = facts.map(f => (f[0] === '~' ? `<li class="soft">${f.slice(1)}</li>` : `<li>${f}</li>`)).join('');
+  text('r-best', best); $('r-best').hidden = !best; text('duel-open', dare); $('duel-open').hidden = !dare; $('home').classList.toggle('dared', !!dare);
+}
 
 /* ---------- challenges ---------- */
-function askDuel() { if (!waiting) return; $('d-who').textContent = `${waiting.name} challenges you`; $('d-what').textContent = `${waiting.route.name} in ${mmss(waiting.time)} on the ${waiting.bike.name}`; deep(true); $('duel').hidden = false; $('d-go').focus(); }
+function ask(d) {
+  asked = d; const far = d === mark; text('d-who', `${d.name} challenges you`); text('d-what', far ? `Endless Ride: ${km(d.m)} km on the ${d.bike.name}` : `${d.route.name} in ${mmss(d.time)} on the ${d.bike.name}`);
+  text('d-how', far ? 'Same bike, same roads, same traffic. Go further before you crash.' : 'Same bike, same traffic. Chase their ghost and beat the time.'); deep(true); $('duel').hidden = false; $('d-go').focus();
+}
 /* A challenge arrives in the part of the link after the #, which never leaves the phone. */
 function takeLink() {
-  const c = /^#c=(.+)$/.exec(location.hash); if (!c) return false; try { history.replaceState(null, '', location.pathname + location.search); } catch { /* framed page */ }
-  const d = readDuel(c[1], ROUTES, BIKES, routeLength); if (!d) { toast('That challenge link is incomplete. Ask your friend to send it again.'); return false; }
-  waiting = d; save.duel = d.code; store(); return true;
+  const c = /^#([ce])=(.+)$/.exec(location.hash); if (!c) return null; try { history.replaceState(null, '', location.pathname + location.search); } catch { /* framed page */ }
+  const far = c[1] === 'e', d = far ? readMark(c[2], BIKES) : readDuel(c[2], ROUTES, BIKES, routeLength); if (!d) { toast('That challenge link is incomplete. Ask your friend to send it again.'); return null; }
+  if (far) { mark = d; save.mark = d.code; } else { waiting = d; save.duel = d.code; } save.mode = far ? 'endless' : 'race'; store(); return d;
 }
-function acceptDuel() { $('duel').hidden = true; shown = ROUTES.indexOf(waiting.route); ride(waiting); }
-function dropDuel() { waiting = null; save.duel = ''; store(); }
+function accept() { $('duel').hidden = true; if (asked === mark) setOut(mark); else ride(waiting); }
+function drop(d) { if (d === mark) { mark = null; save.mark = ''; } else { waiting = null; save.duel = ''; } store(); }
 const site = () => (window.top === window && location.protocol === 'https:' ? location.origin + location.pathname.replace(/index\.html$/, '') : document.querySelector('meta[property="og:url"]').content);
-function askSend() { if (!mine) return; $('f-what').textContent = `${mine.r.name} in ${mmss(mine.time)}. They get the same bike, the same traffic and your ghost to chase.`; $('f-name').value = save.name; $('send').hidden = false; if (!save.name) $('f-name').focus(); else $('f-send').focus(); }
+function askSend() {
+  if (!mine) return; text('f-what', mine.m ? `${km(mine.m)} km in Endless Ride. They get the same bike, the same roads and the same traffic.` : `${mine.r.name} in ${mmss(mine.time)}. They get the same bike, the same traffic and your ghost to chase.`);
+  $('f-name').value = save.name; $('send').hidden = false; if (screen === 'home') deep(true); if (!save.name) $('f-name').focus(); else $('f-send').focus();
+}
 async function send() {
-  save.name = cleanName($('f-name').value); store(); const url = `${site()}#c=${packDuel({ ...mine, name: save.name })}`, text = `Beat my ${mmss(mine.time)} on ${mine.r.name} in Mumbai Raftaar! Same bike, same traffic.`;
-  try { if (navigator.share) { await navigator.share({ text, url }); $('send').hidden = true; return; } } catch (e) { if (e.name === 'AbortError') return; }
-  let ok = false; try { await navigator.clipboard.writeText(`${text} ${url}`); ok = true; } catch { const t = $('f-name'), was = t.value; t.removeAttribute('maxlength'); t.value = `${text} ${url}`; t.select(); try { ok = document.execCommand('copy'); } catch { /* not allowed */ } t.value = was; t.maxLength = 12; }
-  if (ok) $('send').hidden = true; toast(ok ? 'Challenge copied. Paste it in a chat.' : 'Could not copy the link here. Open the game in Chrome or Safari and try again.');
+  save.name = cleanName($('f-name').value); store(); const url = `${site()}#${mine.m ? `e=${packMark({ ...mine, name: save.name })}` : `c=${packDuel({ ...mine, name: save.name })}`}`;
+  const say = mine.m ? `I rode ${km(mine.m)} km in Endless Ride on Mumbai Raftaar! Same bike, same roads: can you go further?` : mine.day ? `Today's race on Mumbai Raftaar, ${dayName(mine.day, { day: 'numeric', month: 'long' })}: I did ${mine.r.name} in ${mmss(mine.time)}. Beat that!` : `Beat my ${mmss(mine.time)} on ${mine.r.name} in Mumbai Raftaar! Same bike, same traffic.`, done = () => { $('send').hidden = true; if (screen === 'home') deep(false); };
+  try { if (navigator.share) { await navigator.share({ text: say, url }); done(); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  let ok = false; try { await navigator.clipboard.writeText(`${say} ${url}`); ok = true; } catch { const t = $('f-name'), was = t.value; t.removeAttribute('maxlength'); t.value = `${say} ${url}`; t.select(); try { ok = document.execCommand('copy'); } catch { /* not allowed */ } t.value = was; t.maxLength = 12; }
+  if (ok) done(); toast(ok ? 'Challenge copied. Paste it in a chat.' : 'Could not copy the link here. Open the game in Chrome or Safari and try again.');
+}
+/* The button under the facts: a friend's challenge, or your own time today to pass on. */
+function dareTap() {
+  if (save.mode !== 'daily') { ask(save.mode === 'race' ? waiting : mark); return; }
+  const T = todays(), d = save.daily; if (d?.day !== T.day) { drawHome(); return; } mine = { r: T.route, route: T.route.id, bike: T.bike.id, seed: T.seed, time: d.time, run: d.run, day: T.day }; askSend();
 }
 
 /* ---------- garage ---------- */
 let gi = 0;
 function garage() { deep(true); gi = BIKES.findIndex(b => b.id === save.bike); view.home('garage'); show('garage'); drawBike(); }
-function drawBike() {
-  const b = BIKES[gi], own = save.bikes.includes(b.id), on = save.bike === b.id; view.setBike(b, PAINTS[save.paint]);
-  $('b-count').textContent = `Bike ${gi + 1} of ${BIKES.length}`; $('b-name').textContent = b.name; $('b-blurb').textContent = b.blurb;
+/* pi: the paint to look at. One you have not won yet can be looked at, not used. */
+function drawBike(pi = save.paint) {
+  const b = BIKES[gi], own = save.bikes.includes(b.id), on = save.bike === b.id, got = have(), p = PAINTS[pi]; view.setBike(b, p);
+  text('b-count', `Bike ${gi + 1} of ${BIKES.length}`); text('b-name', b.name); text('b-blurb', b.blurb);
   const bars = [['Top speed', b.top / 53, `${Math.round(b.top * 3.6)} km/h`], ['Pick-up', b.acc / 13, ''], ['Handling', b.grip / 1.05, '']];
   $('b-stats').innerHTML = bars.map(([n, v, t]) => `<li><span>${n}</span><i><b style="width:${Math.round(v * 100)}%"></b></i><em>${t || Math.round(v * 10) + '/10'}</em></li>`).join('');
-  $('b-paint').innerHTML = PAINTS.map((c, i) => `<button style="--c:${c}" data-i="${i}" aria-label="Paint ${i + 1}" aria-pressed="${i === save.paint}"></button>`).join('');
-  const a = $('b-act'); a.disabled = on || (!own && save.coins < b.price); a.textContent = on ? 'Your bike' : own ? 'Use this bike' : save.coins < b.price ? `₹${num(b.price - save.coins)} short of ₹${num(b.price)}` : `Buy for ₹${num(b.price)}`; $('coins2').textContent = num(save.coins); layout();
+  $('b-paint').innerHTML = PAINTS.map((q, i) => `<button style="--c:${q.c || q};--d:${q.accent || q}" ${wonPaint(q, got) ? '' : 'class="locked" '}data-i="${i}" aria-label="${q.name || `Paint ${i + 1}`}${wonPaint(q, got) ? '' : ', not won yet'}" aria-pressed="${i === pi}"></button>`).join('');
+  text('b-hint', !p.need ? '' : wonPaint(p, got) ? p.name : `${p.name}: win ${needPaint(p)}. ${{ stars: `You have ${got.stars}`, streak: `Your best is ${got.streak}`, endless: `Your best is ${km(got.endless)} km` }[p.need[0]]}`);
+  const a = $('b-act'); a.disabled = on || (!own && save.coins < b.price); a.textContent = on ? 'Your bike' : own ? 'Use this bike' : save.coins < b.price ? `₹${num(b.price - save.coins)} short of ₹${num(b.price)}` : `Buy for ₹${num(b.price)}`; text('coins2', num(save.coins)); layout();
 }
 
-/* ---------- race ---------- */
-let tipT, chased = null;
+/* ---------- riding ---------- */
+let tipT;
 function copOff() { $('cop').hidden = true; $('glow').classList.remove('on'); audio.sirenAt(0); }
-function ride(d = null) {
-  if (!d && shown >= save.open) return; audio.unlock(); if (!d) { save.route = shown; store(); }
+/* What only works straight from a tap: sound, motion access and the full screen. */
+function wake() {
+  audio.unlock(); $('toast').classList.remove('on');
   /* iPhones ask for motion access again on every visit, and only answer to a tap like this one. */
   if (save.steer === 'tilt' && !tilting()) setTilt(true).then(ok => { if (ok) return; save.steer = 'pad'; store(); $('pad').classList.remove('off'); $('tip').textContent = ''; toast('Tilt is not available here. Using the thumb pad.'); });
   if (matchMedia('(pointer:coarse)').matches && !document.fullscreenElement) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
-  loadWorld(shown, () => {
-    releaseAll(); deep(true); awake(true); clearTimeout(tipT); duel = d; mine = null; const b = d ? d.bike : bikeOf(save.bike); if (view.bikeSpec[0] !== b || view.bikeSpec[1] !== PAINTS[save.paint]) view.setBike(b, PAINTS[save.paint]);
-    chased = d ? { run: d.ghost, kind: d.bike.kind, name: d.name } : save.ghost ? ownGhost(ROUTES[shown]) : null;
-    race = view.startRace(b, d ? d.seed : seedNow(), { ghost: chased, police: !!d || save.races > 0 }); passed = 0; paused = false; endT = 0; copOff(); $('tag').textContent = chased ? chased.name : ''; $('gap').textContent = ''; audio.startEngine(b.kind); audio.startMusic(); $('pops').textContent = ''; $('lap').textContent = ''; $('big').textContent = '';
-    $('dots').innerHTML = race.rivals.map(r => `<i style="--c:${r.paint}"></i>`).join('') + '<i class="me"></i>' + (chased ? '<i class="gh"></i>' : ''); $('tip').textContent = save.races < 2 ? `${save.steer === 'tilt' ? 'Tilt to steer.' : matchMedia('(any-pointer:coarse)').matches ? 'Slide your left thumb to steer. Hold Boost to go faster.' : 'Arrow keys steer and brake, Space boosts.'} Squeeze past traffic to refill it.` : ''; $('pad').classList.toggle('off', save.steer === 'tilt'); show('race');
+}
+/* On a borrowed bike or a road you have not opened yet, you keep the coins but not the prize, the record, the stars or the unlock. */
+const counts = (route, d) => !d || (ROUTES.indexOf(route) < save.open && save.bikes.includes(d.bike.id));
+function ride(d = null) {
+  if (!d && shown >= save.open) return; wake(); const route = d ? d.route : ROUTES[shown]; if (!d) { save.route = shown; store(); } duel = d; trip = null; replay = d?.day ? rideToday : () => ride(d);
+  loadWorld(route, () => {
+    const b = d ? d.bike : bikeOf(save.bike), need = counts(route, d) ? 7 & ~save.stars[route.id] : 0; chased = d ? d.ghost && { run: d.ghost, kind: d.bike.kind, name: d.name } : save.ghost ? ownGhost(route) : null;
+    goal = need & DARE ? dareOf(route) : null; text('aim', need & FAST ? ` / ${limit(route.star.time)}` : ''); enter(b, d ? d.seed : seedNow(), { ghost: chased, police: !!d || save.races > 0 });
   });
 }
-function pop(text, kind = '') { const e = document.createElement('p'); e.textContent = text; e.className = kind; $('pops').prepend(e); while ($('pops').children.length > 3) $('pops').lastChild.remove(); setTimeout(() => e.remove(), 1200); }
-function big(text, ms = 800) { const b = $('big'); b.textContent = text; b.classList.toggle('long', String(text).length > 8); b.classList.remove('hit'); void b.offsetWidth; b.classList.add('hit'); clearTimeout(big.t); big.t = setTimeout(() => (b.textContent = ''), ms); }
+function rideToday() { const T = todays(), d = save.daily; ride({ ...T, name: 'Your best', ghost: save.ghost && d?.day === T.day ? Ghost.read(d.run, d.time, routeLength(T.route)) : null }); }
+
+/* Endless Ride. from: a friend's ride to beat, on the same bike, roads and traffic. */
+function setOut(from = null) {
+  wake(); duel = chased = goal = null; text('aim', ''); replay = () => setOut(from); trip = new Endless(from ? from.bike : bikeOf(save.bike), from ? from.seed : seedNow(), from); trip.best = save.far;
+  trip.beat = [...(from ? [{ m: from.m, name: from.name, say: `Past ${from.name}!` }] : []), ...(save.far ? [{ m: save.far, name: 'Your best', say: 'New best!' }] : [])].sort((a, b) => a.m - b.m); stretchOut();
+}
+function stretchOut() {
+  const E = trip, l = E.leg; race = null;
+  loadWorld(l.route, () => { if (trip === E) enter(E.bike, l.seed, { ...E.options, flags: E.beat.filter(q => q.m >= E.at && q.m < E.at + LEG).map(q => ({ s: l.from + q.m + 10 - E.at, name: `${q.name}: ${km(q.m)} km` })) }); }, E.i ? `${(E.at / 1000).toFixed(1)} km` : '');
+}
+function enter(b, seed, opts) {
+  const on = trip?.i > 0; if (!on) releaseAll(); /* between roads, a thumb still on the screen keeps steering */ deep(true); awake(true); clearTimeout(tipT); mine = null; if (view.bikeSpec[0] !== b || view.bikeSpec[1] !== PAINTS[save.paint]) view.setBike(b, PAINTS[save.paint]);
+  race = view.startRace(b, seed, opts); passed = race.from ? view.track.route.places.filter(q => q[0] - 30 < race.from).length : 0; paused = false; endT = hudT = 0; copOff(); if (!on) { audio.startEngine(b.kind); audio.startMusic(); }
+  for (const id of ['gap', 'pops', 'lap', 'big']) text(id, ''); text('tag', chased ? chased.name : ''); $('goal').hidden = !goal; $('hud').classList.toggle('far', !!trip); text('of', trip ? 'km' : `of ${race.rivals.length + 1}`); $('again2').hidden = !!trip; text('quit', trip ? 'End ride' : 'Quit race');
+  $('dots').innerHTML = race.rivals.map(r => `<i style="--c:${r.paint}"></i>`).join('') + '<i class="me"></i>' + (chased || opts.flags?.length ? '<i class="gh"></i>' : '');
+  text('tip', on ? '' : save.races < 2 ? `${save.steer === 'tilt' ? 'Tilt to steer.' : matchMedia('(any-pointer:coarse)').matches ? 'Slide your left thumb to steer. Hold Boost to go faster.' : 'Arrow keys steer and brake, Space boosts.'} Squeeze past traffic to refill it.` : trip && !save.far ? `One crash ends it. The road changes every ${LEG / 1000} km.` : goal && !save.stars[view.track.route.id] ? `Dare: ${goal.say[0].toLowerCase() + goal.say.slice(1)}` : ''); $('pad').classList.toggle('off', save.steer === 'tilt'); show('race'); if (document.hidden) pause(true);
+}
+function pop(say, kind = '') { const e = document.createElement('p'); e.textContent = say; e.className = kind; $('pops').prepend(e); while ($('pops').children.length > 3) $('pops').lastChild.remove(); setTimeout(() => e.remove(), 1200); }
+function big(say, ms = 800) { const b = $('big'); b.textContent = say; b.classList.toggle('long', String(say).length > 8); b.classList.remove('hit'); void b.offsetWidth; b.classList.add('hit'); clearTimeout(big.t); big.t = setTimeout(() => (b.textContent = ''), ms); }
 const buzz = ms => { if (save.sound) navigator.vibrate?.(ms); };
 const NEAR = ['Close!', 'Ekdum close!', 'Bhaari!', 'Jhakaas!', 'Kadak!'];
 const HIT = { barricade: 'Barricade!', taxi: 'Kaali-peeli got you', auto: 'Auto got you', bus: 'Never fight a bus', ddbus: 'Never fight a double-decker', nmmt: 'Never fight a bus', tmt: 'Never fight a bus', truck: 'Horn OK Please!', tanker: 'Water tanker wins', st: 'Lal Pari got you', trailer: 'Container wins' };
+const BY = { police: 'the police', barricade: 'a barricade', taxi: 'a kaali-peeli', auto: 'an auto', bus: 'a BEST bus', ddbus: 'a double-decker', nmmt: 'an NMMT bus', tmt: 'a TMT bus', truck: 'a truck', tanker: 'a water tanker', st: 'Lal Pari', trailer: 'a container lorry' };
 
 function onEvents(list) {
   for (const e of list) {
@@ -123,44 +194,73 @@ function onEvents(list) {
     else if (e.type === 'coin') audio.fx('coin'); else if (e.type === 'vada') { audio.fx('vada'); pop('Vada pav! Boost up', 'y'); }
     else if (e.type === 'near') { audio.fx('near', ['bus', 'ddbus', 'truck', 'tanker', 'nmmt', 'tmt', 'st', 'trailer'].includes(e.kind)); pop(`${NEAR[Math.min(4, e.combo - 1)]} +₹${e.coins}`, 'y'); }
     else if (e.type === 'bump') { audio.fx('bump'); buzz(30); } else if (e.type === 'pothole') { audio.fx('pothole'); buzz(60); pop('Pothole!', 'r'); }
-    else if (e.type === 'scrape') { const t = performance.now(); if (t - hornT > 90) { hornT = t; audio.fx('scrape'); } } else if (e.type === 'crash') { $('pops').textContent = ''; audio.fx('crash'); buzz([80, 40, 160]); big(HIT[e.why] || 'Crash!', 1300); }
+    else if (e.type === 'scrape') { const t = performance.now(); if (t - hornT > 90) { hornT = t; audio.fx('scrape'); } } else if (e.type === 'crash') { $('pops').textContent = ''; audio.fx('crash'); buzz([80, 40, 160]); big(HIT[e.why] || 'Crash!', trip ? 2200 : 1300); }
     else if (e.type === 'watched') pop('Police are watching', 'r'); else if (e.type === 'chase') { $('tip').textContent = ''; big('Police!', 1100); buzz([60, 60, 60]); }
     else if (e.type === 'challan') { copOff(); audio.fx('challan'); buzz([120, 60, 120]); big(e.fine ? `Challan! ₹${e.fine}` : 'Challan!', 1500); } else if (e.type === 'shaken') { copOff(); audio.fx('vada'); pop(`Police shaken off! +₹${e.coins}`, 'y'); }
     else if (e.type === 'finish') { big(`${ord(e.place)}!`, 2200); audio.fx(e.place <= 3 ? 'win' : 'lose'); endT = 2.6; }
+    else if (e.type === 'leg') { copOff(); big(`${(race.ridden / 1000).toFixed(1)} km!`, 1300); audio.fx('win'); endT = 1.1; }
+    else if (e.type === 'over') { endT = 2.4; if (e.why === 'police') { copOff(); audio.fx('challan'); buzz([120, 60, 120]); big('Caught!', 2200); } }
   }
 }
+function drawGoal() {
+  const n = goal.now(race), off = goal.never && n > 0, ok = !goal.never && n >= goal.n; text('goalt', off ? 'Dare missed' : ok || goal.never ? goal.tag : `${n} of ${goal.tag}`); $('goal').classList.toggle('off', off);
+  if (ok && !$('goal').classList.contains('ok')) { big('Dare done!', 1200); audio.fx('win'); } $('goal').classList.toggle('ok', ok);
+}
 function hud(dt) {
-  const p = race.player, L = view.track.len; if ((hudT -= dt) > 0) return; hudT = 0.05;
-  $('pos').textContent = race.rank(); $('kmh').textContent = Math.round(p.v * 3.6); $('fuel').style.width = `${p.boost * 100}%`; $('boost').classList.toggle('empty', p.boost < 0.02); $('cash').textContent = `₹${num(race.coins)}`; $('clock').textContent = mmss(race.time);
-  const d = $('dots').children; race.rivals.forEach((r, i) => { d[i].style.left = `${Math.min(100, r.s / L * 100)}%`; }); d[race.rivals.length].style.left = `${Math.min(100, p.s / L * 100)}%`;
-  if (chased) { const t = race.time - chased.run.when(p.s); d[race.rivals.length + 1].style.left = `${Math.min(100, chased.run.at(race.time).s / L * 100)}%`; if (race.phase === 'race') $('gap').textContent = p.s > 30 ? `${chased.name} ${t > 0 ? '+' : '−'}${Math.abs(t).toFixed(1)} s` : ''; }
-  const c = race.cop; if (c && !c.done) { const g = Math.max(0, p.s - c.s), close = g < 12; $('cop').hidden = false; $('cop').classList.toggle('close', close); $('copgap').textContent = close ? 'Boost!' : `${Math.round(g)} m behind`; $('copleft').style.width = `${Math.max(0, c.left / CHASE.last * 100)}%`; $('glow').classList.add('on'); audio.sirenAt(Math.max(0.1, 1 - g / 70)); }
+  const p = race.player; if ((hudT -= dt) > 0) return; hudT = 0.05; const from = race.from, L = race.to - from, d = $('dots').children, along = (e, s) => { e.style.left = `${Math.max(0, Math.min(100, (s - from) / L * 100))}%`; }, last = race.rivals.length;
+  text('kmh', Math.round(p.v * 3.6)); $('fuel').style.width = `${p.boost * 100}%`; $('boost').classList.toggle('empty', p.boost < 0.02); race.rivals.forEach((r, i) => along(d[i], r.s)); along(d[last], p.s);
+  if (trip) {
+    const m = race.ridden, next = trip.beat[0]; text('pos', km(m)); text('clock', mmss(trip.time + (p.doneAt || race.time))); text('cash', `₹${num(trip.coins + trip.cops + race.coins)}`); text('tag', view.tag ? view.tagName : ''); if (view.flags.length) along(d[last + 1], view.flags[0].s);
+    if (next && tens(m) > tens(next.m)) { trip.beat.shift(); big(next.say, 1500); audio.fx('win'); } const left = next ? Math.max(0, next.m - m) : 0; text('gap', next ? `${next.name}: ${left < 1000 ? `${tens(left) * 10} m` : `${km(left)} km`} to go` : '');
+  } else {
+    text('pos', race.rank()); text('clock', mmss(race.time)); text('cash', `₹${num(race.coins)}`); $('aim').classList.toggle('off', race.time >= view.track.route.star.time); if (goal) drawGoal();
+    if (chased) { const t = race.time - chased.run.when(p.s); along(d[last + 1], chased.run.at(race.time).s); if (race.phase === 'race') text('gap', p.s > 30 ? `${chased.name} ${t > 0 ? '+' : '−'}${Math.abs(t).toFixed(1)} s` : ''); }
+  }
+  const c = race.cop; if (c && !c.done) { const g = Math.max(0, p.s - c.s), close = g < 12; $('cop').hidden = false; $('cop').classList.toggle('close', close); text('copgap', close ? 'Boost!' : `${Math.round(g)} m behind`); $('copleft').style.width = `${Math.max(0, c.left / CHASE.last * 100)}%`; $('glow').classList.add('on'); audio.sirenAt(Math.max(0.1, 1 - g / 70)); }
   const place = view.track.route.places[passed]; if (place && p.s > place[0] - 30) { passed++; if (race.phase === 'race') { $('lap').innerHTML = ''; const a = document.createElement('b'), b = document.createElement('span'); a.textContent = place[1]; b.textContent = place[2]; $('lap').append(b, a); $('lap').classList.remove('on'); void $('lap').offsetWidth; $('lap').classList.add('on'); } }
 }
-function pause(on = true) { if (!race || race.phase === 'finish' || paused === on) return; paused = on; awake(!on); $('pause').hidden = !on; releaseAll(); audio.hush(on); last = 0; if (on) $('resume').focus(); }
+function pause(on = true) { if (!race || race.phase === 'finish' || race.over || paused === on) return; paused = on; awake(!on); $('pause').hidden = !on; releaseAll(); audio.hush(on); last = 0; if (on) $('resume').focus(); }
+
+/* ---------- the end of a ride ---------- */
+const rows = list => list.map(([a, b, you, n], i) => `<li class="${you ? 'you' : ''}"><b>${n || i + 1}</b><span>${a}</span><em>${b}</em></li>`).join('');
+const pays = (list, sum) => list.map(([a, b]) => `<li><span>${a}</span><em>${b < 0 ? '−' : ''}₹${num(Math.abs(b))}</em></li>`).join('') + `<li class="sum"><span>Total</span><em>₹${num(sum)}</em></li>`;
+const close = n => `Coins and ${some(n, 'close pass', 'close passes')}`;
+/* had: what you held before this ride, to spot a paint it won. */
+function note(had, first = '') { const got = have(), p = PAINTS.find(q => !wonPaint(q, had) && wonPaint(q, got)), next = BIKES.find(b => !save.bikes.includes(b.id)); text('e-note', [first, p && `New paint in the garage: ${p.name}`].filter(Boolean).join('. ') || (next && save.coins >= next.price ? `You can afford the ${next.name}` : '')); }
+function verdict(say, won) { text('e-duel', say); $('e-duel').classList.toggle('won', !!won); }
+function ended() { $('again').classList.toggle('go', $('e-next').hidden); $('dare').hidden = !mine; race = null; awake(false); audio.stopEngine(); audio.stopMusic(); view.home('home'); show('end'); }
 
 function results() {
-  const r = race.results(), route = view.track.route, i = ROUTES.indexOf(route), was = save.best[route.id], d = duel; copOff();
-  /* On a borrowed bike or a road you have not opened yet, you keep the coins from the road but not the prize, the record or the unlock. */
-  const own = !d || (i < save.open && save.bikes.includes(d.bike.id)); if (!own) { r.total -= r.prize; r.prize = 0; }
-  const run = packRun(race.trail), t = Math.round(r.time * 100) / 100; mine = { r: route, route: route.id, bike: race.bike.id, seed: race.seed, time: t, run };
+  const r = race.results(), route = view.track.route, i = ROUTES.indexOf(route), was = save.best[route.id], d = duel, had = have(), own = counts(route, d); copOff(); if (!own) { r.total -= r.prize; r.prize = 0; }
+  const run = packRun(race.trail), t = Math.round(r.time * 100) / 100, T = todays(), day = d?.day || (d && d.route === T.route && d.bike === T.bike && d.seed === T.seed ? T.day : 0); mine = { r: route, route: route.id, bike: race.bike.id, seed: race.seed, time: t, run, day };
   const opened = own && r.place <= 3 && i + 1 === save.open && save.open < ROUTES.length; if (opened) save.open++;
   const record = own && (!was || r.time < was.time), g = save.ghosts[route.id]; if (own && Ghost.read(run, t, view.track.len) && !(g && ownGhost(route) && g.t <= t)) save.ghosts[route.id] = { t, bike: race.bike.id, run };
-  if (own) save.best[route.id] = { place: Math.min(was?.place ?? 9, r.place), time: Math.min(was?.time ?? 1e9, r.time) }; save.coins += r.total; save.races++;
+  if (own) save.best[route.id] = { place: Math.min(was?.place ?? 9, r.place), time: Math.min(was?.time ?? 1e9, r.time) };
+  const add = own ? earned(route, race, r.place, r.time) & ~save.stars[route.id] : 0, stars = count(add), fin = day ? finishDaily(save.daily, day, { time: t, place: r.place, run }) : null; save.stars[route.id] |= add; if (fin) save.daily = fin.state;
+  const extra = [...(stars ? [[some(stars, 'new star'), stars * STAR_PAY]] : []), ...(fin?.paid ? [[`Daily race, day ${fin.state.streak}`, fin.paid]] : [])]; r.total += extra.reduce((n, x) => n + x[1], 0); save.coins += r.total; save.races++;
   /* Compared as shown, to a tenth, so nobody loses by a gap they cannot see. */
-  const off = d ? Math.round(d.time * 10) - Math.round(r.time * 10) : 0, won = d && off > 0; if (won && waiting?.code === d.code) { waiting = null; save.duel = ''; } store();
-  $('e-duel').textContent = !d ? '' : won ? `You beat ${d.name} by ${(off / 10).toFixed(1)}\u00a0s!` : off ? `${d.name} wins by ${(-off / 10).toFixed(1)}\u00a0s` : `Dead heat with ${d.name}!`; $('e-duel').classList.toggle('won', !!won); $('dare').textContent = d ? 'Send your time back' : 'Challenge a friend';
-  $('e-place').textContent = ord(r.place); $('e-route').textContent = `${route.name}, ${mmss(r.time)}${record && was ? ', new best time' : ''}`;
-  $('e-rows').innerHTML = r.rows.map((x, n) => `<li class="${x.you ? 'you' : ''}"><b>${n + 1}</b><span>${x.name}</span><em>${n ? '+' + (x.time - r.rows[0].time).toFixed(1) + ' s' : mmss(x.time)}</em></li>`).join('');
-  $('e-pay').innerHTML = [...(own ? [['Prize', r.prize]] : []), [`Coins and ${r.nears} close pass${r.nears === 1 ? '' : 'es'}`, r.coins], ...(r.cops ? [[r.cops > 0 ? 'Shook off the police' : 'Police challan', r.cops]] : [])].map(([a, b]) => `<li><span>${a}</span><em>${b < 0 ? '−' : ''}₹${num(Math.abs(b))}</em></li>`).join('') + `<li class="sum"><span>Total</span><em>₹${num(r.total)}</em></li>`;
-  const next = BIKES.find(b => !save.bikes.includes(b.id)); $('e-note').textContent = opened ? `${ROUTES[i + 1].name} is open` : own && r.place > 3 && i + 1 === save.open && i + 1 < ROUTES.length ? 'Finish in the top 3 to open the next route' : next && save.coins >= next.price ? `You can afford the ${next.name}` : '';
-  $('e-next').hidden = !(i + 1 < save.open && i + 1 < ROUTES.length); shown = i; race = null; awake(false); audio.stopEngine(); audio.stopMusic(); view.home('home'); show('end');
+  const off = d?.time ? Math.round(d.time * 10) - Math.round(r.time * 10) : 0, won = d?.time && off > 0; if (won && waiting?.code === d.code) drop(waiting); store();
+  if (d?.day) verdict(fin.paid ? (fin.state.streak > 1 ? `${fin.state.streak} days in a row!` : 'Daily race done!') : fin.better ? 'Your best today!' : `Your best today: ${mmss(save.daily.time)}`, fin.paid || fin.better);
+  else verdict(!d ? '' : won ? `You beat ${d.name} by ${(off / 10).toFixed(1)}\u00a0s!` : off ? `${d.name} wins by ${(-off / 10).toFixed(1)}\u00a0s` : `Dead heat with ${d.name}!`, won);
+  text('dare', d && !d.day ? 'Send your time back' : 'Challenge a friend'); text('again', 'Race again'); text('e-place', ord(r.place)); $('e-place').classList.remove('long'); text('e-route', `${route.name}, ${mmss(r.time)}${record && was ? ', new best time' : ''}`);
+  const D = dareOf(route), n = D.now(race); $('e-stars').hidden = !own; if (own) starBox('e-stars', route, [`You: ${ord(r.place)}`, `You: ${mmss(r.time)}`, D.did(n)], add);
+  $('e-rows').className = own ? 'lean' : ''; $('e-rows').innerHTML = rows(r.rows.map((x, k) => [x.name, k ? `+${(x.time - r.rows[0].time).toFixed(1)} s` : mmss(x.time), x.you])); $('e-pay').innerHTML = pays([...(own ? [['Prize', r.prize]] : []), [close(r.nears), r.coins], ...(r.cops ? [[r.cops > 0 ? 'Shook off the police' : 'Police challan', r.cops]] : []), ...extra], r.total);
+  note(had, opened ? `${ROUTES[i + 1].name} is open` : own && r.place > 3 && i + 1 === save.open && i + 1 < ROUTES.length ? 'Finish in the top 3 to open the next route' : ''); if (!d?.day) shown = i; $('e-next').hidden = !!d?.day || !(i + 1 < save.open && i + 1 < ROUTES.length); ended();
+}
+/* A new road, or the end of the ride. */
+function nextStretch() { trip.bank(race); save.far = Math.max(save.far, tens(trip.at) * 10); store(); stretchOut(); }
+function tripOver() {
+  const E = trip, why = race.over, had = { ...have(), endless: E.best }; copOff(); E.bank(race); const m = tens(E.at) * 10, d = E.mark, gap = d ? m - d.m : m - E.best, sum = E.pay + E.coins + E.cops, n = E.done.length;
+  save.coins += sum; save.races++; save.far = Math.max(save.far, m); mine = m >= 100 ? { m, bike: E.bike.id, seed: E.seed, roads: E.roads } : null; if (d && gap > 0 && mark?.code === d.code) drop(mark); store();
+  verdict(d ? (gap > 0 ? `You beat ${d.name} by ${km(gap)}\u00a0km!` : gap ? `${d.name} is ${km(-gap)}\u00a0km ahead` : `Dead heat with ${d.name}!`) : !E.best || !m ? '' : gap > 0 ? `New best, by ${km(gap)}\u00a0km!` : `Your best is ${km(E.best)}\u00a0km`, gap > 0);
+  text('dare', d ? 'Send your distance back' : 'Challenge a friend'); text('again', 'Ride again'); text('e-place', `${km(m)} km`); $('e-place').classList.add('long'); text('e-route', `${why ? `Stopped by ${BY[why] || 'a car'}` : 'You stopped'} after ${mmss(E.time)}${d && m > E.best ? ', your best yet' : ''}`); $('e-stars').hidden = true;
+  $('e-rows').className = 'trip'; $('e-rows').innerHTML = rows(E.done.map((q, i) => [q.route.name, `${km(q.m)} km`, i === n - 1, i + 1]).slice(-6)); $('e-pay').innerHTML = pays([['Distance', E.pay], [close(E.nears), E.coins], ...(E.cops ? [['Shook off the police', E.cops]] : [])], sum); note(had); $('e-next').hidden = true; trip = null; ended();
 }
 
 function loop(now) {
   requestAnimationFrame(loop); if (!last) { last = now; return; } const dt = Math.min(0.05, (now - last) / 1000); last = now; if (paused || !view.track || document.hidden || screen === 'boot') return;
   const ev = view.update(dt, readInput()); if (!race) return; onEvents(ev); const p = race.player; audio.engineAt(p.v, race.bike.top, p.boosting, p.crash <= 0);
-  if (screen === 'race') { hud(dt); const q = view.tag && view.screenAt(view.tag); $('tag').style.transform = q ? `translate(${q[0].toFixed(1)}px,${q[1].toFixed(1)}px) translate(-50%,-100%)` : 'translate(-999px,0)'; if (endT > 0 && (endT -= dt) <= 0) results(); }
+  if (screen === 'race') { hud(dt); const q = view.tag && view.screenAt(view.tag); $('tag').style.transform = q ? `translate(${q[0].toFixed(1)}px,${q[1].toFixed(1)}px) translate(-50%,-100%)` : 'translate(-999px,0)'; if (endT > 0 && (endT -= dt) <= 0) (!trip ? results : race.over ? tripOver : nextStretch)(); }
 }
 
 /* ---------- settings ---------- */
@@ -175,19 +275,22 @@ async function boot() {
   try { view = new View($('gl')); } catch (e) { console.error(e); $('loadname').textContent = 'This phone or browser could not start 3D graphics. Try Chrome or Safari, up to date.'; $('load').classList.add('fail'); return; }
   view.onTier = n => { save.tier = n; store(); }; view.setQuality(save.quality, save.tier < 2 ? save.tier : undefined); view.setLook(save.look); audio.setLevels(save.sound, save.music); shown = Math.min(save.route, save.open - 1);
   initInput({ pad: $('pad'), boost: $('boost'), brake: $('brake'), playing: () => screen === 'race' });
-  const tap = (id, f) => $(id).addEventListener('click', () => { audio.unlock(); audio.fx('tap'); f(); });
-  tap('prev', () => turnRoute(-1)); tap('next', () => turnRoute(1)); tap('ride', () => ride()); tap('to-garage', garage); tap('b-prev', () => { gi = (gi + BIKES.length - 1) % BIKES.length; drawBike(); }); tap('b-next', () => { gi = (gi + 1) % BIKES.length; drawBike(); }); tap('b-back', home);
+  const tap = (id, f) => $(id).addEventListener('click', () => { audio.unlock(); audio.fx('tap'); f(); }), closed = id => $(id).hidden;
+  tap('prev', () => turnRoute(-1)); tap('next', () => turnRoute(1)); tap('ride', () => ({ race: ride, endless: setOut, daily: rideToday })[save.mode]()); tap('to-garage', garage); tap('b-prev', () => { gi = (gi + BIKES.length - 1) % BIKES.length; drawBike(); }); tap('b-next', () => { gi = (gi + 1) % BIKES.length; drawBike(); }); tap('b-back', home);
+  $('modes').addEventListener('click', e => { const m = e.target.dataset.mode; if (m) { audio.unlock(); audio.fx('tap'); setMode(m); } });
   tap('b-act', () => { const b = BIKES[gi]; if (!save.bikes.includes(b.id)) { if (save.coins < b.price) return; save.coins -= b.price; save.bikes = [...save.bikes, b.id]; audio.fx('win'); } save.bike = b.id; store(); drawBike(); });
-  $('b-paint').addEventListener('click', e => { const i = e.target.dataset.i; if (i == null) return; save.paint = +i; store(); drawBike(); });
-  tap('stop', () => pause(true)); tap('resume', () => pause(false)); tap('again2', () => { pause(false); $('pause').hidden = true; ride(duel); }); tap('quit', () => { pause(false); $('pause').hidden = true; copOff(); audio.stopMusic(); home(); });
-  tap('again', () => ride(duel)); tap('duel-open', askDuel); tap('d-go', acceptDuel); tap('d-no', () => { $('duel').hidden = true; deep(false); dropDuel(); drawRoute(); layout(); }); tap('dare', askSend); tap('f-back', () => { $('send').hidden = true; }); $('f-form').addEventListener('submit', e => { e.preventDefault(); send(); });
-  addEventListener('hashchange', () => { if (!takeLink()) return; if (screen === 'home') { drawRoute(); layout(); askDuel(); } else toast(`${waiting.name}'s challenge is on the home screen`); }); tap('e-home', home); tap('e-next', () => { shown = Math.min(ROUTES.length - 1, shown + 1); ride(); });
+  $('b-paint').addEventListener('click', e => { const i = e.target.dataset.i; if (i == null) return; if (wonPaint(PAINTS[i], have())) { save.paint = +i; store(); } drawBike(+i); });
+  tap('stop', () => pause(true)); tap('resume', () => pause(false)); tap('again2', () => { pause(false); replay(); }); tap('quit', () => { pause(false); if (trip) { tripOver(); return; } copOff(); audio.stopMusic(); home(); });
+  tap('again', () => replay()); tap('duel-open', dareTap); tap('d-go', accept); tap('d-no', () => { $('duel').hidden = true; deep(false); drop(asked); drawHome(); layout(); }); tap('dare', askSend); tap('f-back', () => { $('send').hidden = true; if (screen === 'home') deep(false); }); $('f-form').addEventListener('submit', e => { e.preventDefault(); send(); });
+  addEventListener('hashchange', () => { const d = takeLink(); if (!d) return; if (screen === 'home') { drawHome(); layout(); soon(); ask(d); } else toast(`${d.name}'s challenge is on the home screen`); }); tap('e-home', home); tap('e-next', () => { shown = Math.min(ROUTES.length - 1, shown + 1); ride(); });
   tap('gear', () => { drawSettings(); deep(true); $('settings').hidden = false; $('s-done').focus(); }); tap('s-done', () => { $('settings').hidden = true; deep(false); $('gear').focus(); }); $('settings').addEventListener('click', e => { const s = e.target.dataset.set; if (s) setOption(...s.split(':')); });
-  addEventListener('keydown', e => { if (e.code === 'Escape' && screen === 'race') pause(!paused); else if (screen === 'home' && $('settings').hidden && $('duel').hidden) { if (e.code === 'ArrowLeft') turnRoute(-1); else if (e.code === 'ArrowRight') turnRoute(1); } });
+  addEventListener('keydown', e => { if (e.code === 'Escape' && screen === 'race') pause(!paused); else if (screen === 'home' && ['settings', 'duel', 'send'].every(closed)) { if (e.code === 'ArrowLeft') turnRoute(-1); else if (e.code === 'ArrowRight') turnRoute(1); } });
   let sx = null; $('gl').addEventListener('pointerdown', e => { sx = e.clientX; }); $('gl').addEventListener('pointerup', e => { if (sx != null && screen === 'home' && Math.abs(e.clientX - sx) > 50) turnRoute(e.clientX < sx ? 1 : -1); sx = null; });
-  addEventListener('resize', layout); document.addEventListener('visibilitychange', () => { if (document.hidden) { if (screen === 'race') pause(true); audio.hush(true); } else if (!paused) audio.hush(false); }); document.addEventListener('contextmenu', e => e.preventDefault());
-  view.bikeSpec = [bikeOf(save.bike), PAINTS[save.paint]]; view.loadRoute(ROUTES[shown]); $('load').classList.remove('on'); const dared = takeLink(); home(); if (dared) askDuel(); requestAnimationFrame(loop);
-  window.raftaar = { view, get race() { return race; }, save, ROUTES, loop: (s, inp) => { const e = view.update(s, inp || {}); if (race) { onEvents(e); hudT = 0; hud(s); } return e; } };
+  addEventListener('resize', layout); document.addEventListener('contextmenu', e => e.preventDefault());
+  /* Coming back to the game tomorrow should show tomorrow's race. */
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (screen === 'race') pause(true); audio.hush(true); } else { if (!paused) audio.hush(false); if (screen === 'home') { drawHome(); layout(); soon(); } } });
+  const d = takeLink(); view.bikeSpec = [bikeOf(save.bike), PAINTS[save.paint]]; view.loadRoute(pictured()); $('load').classList.remove('on'); home(); if (d) ask(d); else if (grown) toast('New: Samruddhi Mahamarg, Endless Ride, a daily race and three stars on every road', 7000); store(); requestAnimationFrame(loop);
+  window.raftaar = { view, get race() { return race; }, get trip() { return trip; }, save, ROUTES, loop: (s, inp) => { const e = view.update(s, inp || {}); if (race) { onEvents(e); hudT = 0; hud(s); } return e; } };
 }
 boot();
 /* Work offline, and look for a newer version at every launch. */

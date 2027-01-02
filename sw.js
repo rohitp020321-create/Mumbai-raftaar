@@ -2,7 +2,7 @@
    Everything is served from one stamped cache, so a phone never mixes files from two versions.
    A new version downloads in the background and is used the next time the game opens.
    After changing any file run: node tools/stamp.mjs */
-const VERSION = "894c0083d0";
+const VERSION = "a9c67396e3";
 const FILES = [
   "./index.html",
   "./style.css",
@@ -10,11 +10,13 @@ const FILES = [
   "./src/art.js",
   "./src/audio.js",
   "./src/data.js",
+  "./src/endless.js",
   "./src/geo.js",
   "./src/ghost.js",
   "./src/input.js",
   "./src/main.js",
   "./src/models.js",
+  "./src/modes.js",
   "./src/post.js",
   "./src/roads.js",
   "./src/sim.js",
@@ -38,16 +40,16 @@ self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
-/* These two versions came before challenges, so they ignore a challenge link. When one of them has just been
-   replaced under an open challenge link, load the link again in the new version. */
-const NO_DUELS = ["raftaar-69745be0f1", "raftaar-9ebfcb28bd"];
+/* Challenge links that older versions ignore or refuse: a kind of link, or a road, that came after them. When one of them
+   has just been replaced under such a link, load the link again in the new version. */
+const MISSED = {
+  "69745be0f1": /#[ce]=/, "9ebfcb28bd": /#[ce]=/, "dda1fb27da": /#e=|#c=1\.(bandra|coastal|nh48|konkan|ghat|atal|samruddhi)\./,
+  "f3ebae610a": /#e=|#c=1\.samruddhi\./, "894c0083d0": /#e=|#c=1\.samruddhi\./,
+};
 async function retry(keys) {
-  if (!keys.some(k => NO_DUELS.includes(k))) return;
-  for (const c of await self.clients.matchAll({ type: "window" })) {
-    const at = c.url.indexOf("#c=");
+  for (const c of await self.clients.matchAll({ type: "window" }))
     /* Not awaited: the page load waits for this worker to finish activating, so waiting for it here would hang both. */
-    if (at > 0) c.navigate("./?new" + c.url.slice(at)).catch(() => {});
-  }
+    if (keys.some(k => MISSED[k.slice(8)]?.test(c.url))) c.navigate("./?new" + c.url.slice(c.url.indexOf("#"))).catch(() => {});
 }
 
 /* Clear our own old copies, and what the study app that came before the game left behind.

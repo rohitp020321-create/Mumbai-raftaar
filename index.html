@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Mumbai Raftaar</title>
-<meta name="claude:search" content="Mumbai Raftaar is a 3D motorbike racing game for phones, set on six roads across Mumbai, Navi Mumbai and Thane. The player races five rival riders through live traffic of taxis, autos and buses, collects coins, and unlocks routes and bikes. Low-poly city scenes with red and yellow bus-board styling. An arcade traffic racer.">
+<meta name="claude:search" content="Mumbai Raftaar is a 3D motorbike racing game for phones, set on thirteen roads from Marine Drive to the Samruddhi Mahamarg. The player races five rival riders through live traffic of taxis, autos and buses, wins stars and coins, and unlocks roads and bikes. There is an endless ride and a new race every day, and friends challenge each other by link. Low-poly scenes with red and yellow bus-board styling. An arcade traffic racer.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="description" content="Race a motorbike through Mumbai traffic. Free, and it plays right in your browser.">
 <!-- The card a chat app shows when the link is shared. These need the full address: change it here if the site moves. -->
@@ -27,15 +27,17 @@
 <body data-screen="boot">
 <canvas id="gl" aria-hidden="true"></canvas>
 
-<header data-view="home" class="logo" hidden><h1><span lang="mr">मुंबई</span> Raftaar</h1><p class="purse"><i class="coin"></i><b id="coins">0</b></p></header>
-<main class="panel" data-view="home" hidden>
+<header data-view="home" class="logo" hidden><h1><span lang="mr">मुंबई</span> Raftaar</h1><div class="purses"><p class="purse"><i class="coin"></i><b id="coins">0</b></p><p class="purse" aria-label="Stars won"><svg class="star" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.6 2.9 6 6.6.9-4.8 4.6 1.2 6.5-5.9-3.2-5.9 3.2 1.2-6.5-4.8-4.6 6.6-.9z"/></svg><b id="stars">0</b></p></div></header>
+<main id="home" class="panel" data-view="home" hidden>
+  <div id="modes" class="seg" role="group" aria-label="Ways to ride"><button data-mode="race">Race</button><button data-mode="endless">Endless</button><button data-mode="daily">Daily</button></div>
   <div class="pick">
     <button id="prev" class="arrow" aria-label="Previous route"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button>
     <div><p id="r-count"></p><p id="r-local" class="local" lang="mr"></p><h2 id="r-name"></h2></div>
     <button id="next" class="arrow" aria-label="Next route"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button>
   </div>
   <p id="r-line" class="line"></p>
-  <ul class="facts"><li id="r-km"></li><li id="r-mood"></li><li id="r-prize"></li></ul>
+  <ul id="r-facts" class="facts"></ul>
+  <ul id="r-stars" class="stars" aria-label="Stars on this road"></ul>
   <p id="r-best" class="best"></p>
   <button id="duel-open" class="dare" hidden></button>
   <div class="acts"><button id="ride" class="go">Ride</button><button id="to-garage">Garage</button><button id="gear" class="sq" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg></button></div>
@@ -48,12 +50,12 @@
     <div><p id="b-count"></p><h2 id="b-name"></h2></div>
     <button id="b-next" class="arrow" aria-label="Next bike"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button>
   </div>
-  <p id="b-blurb" class="line"></p><ul id="b-stats"></ul><div id="b-paint" role="group" aria-label="Paint"></div>
+  <p id="b-blurb" class="line"></p><ul id="b-stats"></ul><div id="b-paint" role="group" aria-label="Paint"></div><p id="b-hint"></p>
   <div class="acts"><button id="b-act" class="go"></button></div>
 </section>
 
 <section id="hud" data-view="race" hidden>
-  <div class="top"><p class="pos"><b id="pos">1</b><span>of 6</span></p><div class="road"><div id="dots"></div><p><span id="clock">0:00.0</span><span id="cash">₹0</span></p><p id="gap"></p></div><button id="stop" class="sq" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button></div>
+  <div class="top"><p class="pos"><b id="pos">1</b><span id="of">of 6</span></p><div class="road"><div id="dots"></div><p><span><span id="clock">0:00.0</span><span id="aim"></span></span><span id="cash">₹0</span></p><p id="goal" hidden><svg class="star" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.6 2.9 6 6.6.9-4.8 4.6 1.2 6.5-5.9-3.2-5.9 3.2 1.2-6.5-4.8-4.6 6.6-.9z"/></svg><span id="goalt"></span></p><p id="gap"></p></div><button id="stop" class="sq" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button></div>
   <p id="tag"></p><div id="glow"></div>
   <p id="lap"></p><p id="big" aria-live="polite"></p><p id="tip"></p><div id="pops"></div>
   <div id="cop" hidden><b>Police</b><span id="copgap"></span><i><b id="copleft"></b></i></div>
@@ -64,7 +66,8 @@
 <section id="pause" class="sheet" role="dialog" aria-label="Paused" hidden><div><h2>Chai break</h2><button id="resume" class="go">Keep riding</button><button id="again2">Start again</button><button id="quit">Quit race</button></div></section>
 
 <section data-view="end" class="sheet end" hidden><div>
-  <h2 id="e-place"></h2><p id="e-route"></p><p id="e-duel"></p><ol id="e-rows"></ol><ul id="e-pay"></ul><p id="e-note"></p>
+  <div class="col"><h2 id="e-place"></h2><p id="e-route"></p><p id="e-duel"></p><ul id="e-stars" class="stars" aria-label="Stars on this road"></ul></div>
+  <div class="col"><ol id="e-rows"></ol><ul id="e-pay"></ul><p id="e-note"></p></div>
   <div class="acts"><button id="e-next" class="go">Next route</button><button id="dare" class="dare">Challenge a friend</button><button id="again">Race again</button><button id="e-home">Home</button></div>
 </div></section>
 
@@ -90,7 +93,7 @@
   <button id="s-done" class="go">Done</button>
 </div></section>
 
-<div id="load" class="on"><b lang="mr">मुंबई</b><p id="loadname">Starting engine</p></div>
+<div id="load" class="on"><b id="loadbig" lang="mr">मुंबई</b><p id="loadname">Starting engine</p></div>
 <p id="toast" role="status"></p>
 <script>
 /* Plain old JavaScript on purpose: if the browser is too old for the game, or a file never arrives, say so instead of loading forever. */

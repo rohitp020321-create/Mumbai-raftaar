@@ -122,6 +122,15 @@ export function sky(o) {
       g.restore();
     }
   }
+  if (o.bow) { /* rainbow: a ring of sky 42 degrees from the point opposite the sun, and a faint second one outside it, colours reversed */
+    const D = Math.PI / 180, az = o.sun.az - 180, el = -o.sun.el * D, tint = ['255,70,60', '255,150,50', '255,228,90', '90,215,120', '70,150,255', '140,90,225'];
+    const ring = (q, style, wide) => {
+      g.strokeStyle = style; g.lineWidth = wide; g.beginPath();
+      for (let k = -100; k <= 100; k += 2) { const a = Math.sin(el) * Math.cos(q * D) + Math.cos(el) * Math.sin(q * D) * Math.cos(k * D), e = Math.asin(a), h = az + Math.atan2(Math.sin(k * D) * Math.sin(q * D) * Math.cos(el), Math.cos(q * D) - Math.sin(el) * a) / D, x = (0.75 - h / 360) * W; if (k === -100) g.moveTo(x, HZ - e / D / 93.6 * H); else g.lineTo(x, HZ - e / D / 93.6 * H); }
+      for (const dx of [-W, 0, W]) { g.save(); g.translate(dx, 0); g.stroke(); g.restore(); }
+    };
+    for (let i = 0; i < 6; i++) for (const d of [0.12, 0.38]) { ring(42.4 - (i + d) * 0.42, `rgba(${tint[i]},${o.bow})`, 4.4); ring(50.4 + (i + d) * 0.6, `rgba(${tint[i]},${o.bow * 0.28})`, 6.2); }
+  }
   /* far skyline, painted at the horizon */
   const P = 512; /* px per 45 degrees */
   for (const L of o.skyline || []) {
@@ -205,6 +214,9 @@ export function signs() {
     for (let i = 0; i < 32; i++) for (let j = 0; j < 6; j++) { g.fillStyle = (i + j) % 2 ? '#17181b' : '#f7f5ef'; g.fillRect(i * 16, j * 16, 16, 16); }
     g.fillStyle = '#d9252a'; g.fillRect(110, 10, w - 220, h - 20); say(g, 'FINISH', w / 2, h / 2, 74, '#fff');
   });
+  S.samr = slot('samr', 512, 64, (g, w, h) => { g.fillStyle = '#123f7a'; g.fillRect(0, 0, w, h); g.fillStyle = '#f28a1a'; g.fillRect(0, h - 7, w, 7); say(g, 'समृद्धी महामार्ग  SAMRUDDHI MAHAMARG', w / 2, h / 2 - 3, 44, '#fff', { max: w - 36 }); });
+  S.fast = slot('fast', 96, 60, (g, w, h) => { g.fillStyle = '#14181c'; g.fillRect(0, 0, w, h); say(g, 'FASTag', w / 2, 16, 24, '#ffc21a', { max: 84 }); g.fillStyle = '#3aff6a'; g.fillRect(w / 2 - 5, 27, 10, 14); g.beginPath(); g.moveTo(w / 2 - 15, 40); g.lineTo(w / 2 + 15, 40); g.lineTo(w / 2, 56); g.fill(); });
+  S.next = slot('next', 512, 80, (g, w, h) => { g.fillStyle = '#ffc21a'; g.fillRect(0, 0, w, h); g.fillStyle = '#17181b'; for (let i = -1; i < 27; i++) for (const y of [0, h - 11]) { g.beginPath(); g.moveTo(i * 20, y + 11); g.lineTo(i * 20 + 10, y); g.lineTo(i * 20 + 20, y); g.lineTo(i * 20 + 10, y + 11); g.fill(); } say(g, 'पुढचा रस्ता  NEXT ROAD', w / 2, h / 2, 54, '#17181b', { max: w - 40 }); });
   S.chev = slot('chev', 128, 96, (g, w, h) => { g.fillStyle = '#17181b'; g.fillRect(0, 0, w, h); g.fillStyle = '#f6b90f'; for (const x of [18, 66]) { g.beginPath(); g.moveTo(x, 10); g.lineTo(x + 22, 10); g.lineTo(x + 46, 48); g.lineTo(x + 22, 86); g.lineTo(x, 86); g.lineTo(x + 24, 48); g.fill(); } });
   S.clock = slot('clock', 96, 96, (g, w) => { g.fillStyle = '#c9b48c'; g.fillRect(0, 0, w, w); g.fillStyle = '#fff8e6'; g.beginPath(); g.arc(48, 48, 40, 0, 7); g.fill(); g.strokeStyle = '#33291c'; g.lineWidth = 5; g.stroke(); g.beginPath(); g.moveTo(48, 48); g.lineTo(48, 20); g.moveTo(48, 48); g.lineTo(68, 56); g.stroke(); });
   return S;

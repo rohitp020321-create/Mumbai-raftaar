@@ -1,12 +1,13 @@
 # Mumbai Raftaar
 
-A motorbike racing game for phones, set on twelve roads in and around Mumbai.
-Race five rivals through live traffic, earn coins, buy a faster bike, open the next road.
+A motorbike racing game for phones, set on thirteen roads in and around Mumbai and out to Nagpur.
+Race five rivals through live traffic, win stars and coins, buy a faster bike, open the next road.
+Then see how far you get in one life, and come back tomorrow for a new race.
 
 **[Play it in your browser](https://rohitp020321-create.github.io/Mumbai-raftaar/)**, on a phone or a computer.
 It needs iOS 15 or newer, or any browser from 2021 or later.
 
-![The twelve routes](docs/routes.jpg)
+![The thirteen roads](docs/routes.jpg)
 
 It is a plain web page: no accounts, no ads, no server. It installs from the browser, works
 offline, and keeps your progress on your own phone.
@@ -20,11 +21,22 @@ offline, and keeps your progress on your own phone.
 | Brake | Hold **Brake** | Down arrow or S |
 | Pause | Pause button, or the phone's back button | Esc |
 
-- Finish in the **top 3** to open the next road.
+**Three ways to ride**
+
+- **Race:** finish in the top 3 to open the next road. Every road has three stars: one for winning, one for
+  beating a target time, and one for a dare, such as 25 close passes or a top 3 finish without a crash.
+- **Endless Ride:** one life. The road changes every 1.5 km, the traffic keeps getting thicker, and a crash or
+  the police end it. Send your distance as a link, and your friend gets the same bike, roads and traffic.
+- **Daily race:** one new race a day, the same for everyone, from midnight in India. Finishing it pays a bonus
+  that grows with every day in a row, up to a week.
+
+**On the road**
+
 - **Squeeze past traffic** to earn coins and refill your boost. Several close passes in a row pay more.
 - A **vada pav** on the road is a big boost refill. Potholes slow you down. Barricades and buses win.
 - **Ride too wild and the police come after you.** Boost when they get close. Shake them off for ₹300, or get
   caught and pay a ₹200 challan.
+- **Win paints** for your bike with stars, daily races in a row and a long Endless Ride.
 - **Chase your ghost:** a see-through bike rides your best run on each road. Turn it off in Settings.
 - **Challenge a friend:** after a race, send your time as a link. Your friend gets the same bike, the same traffic
   and your ghost to chase, even on a road they have not opened. The whole challenge travels inside the link, so
@@ -46,9 +58,10 @@ offline, and keeps your progress on your own phone.
 | Mumbai-Konkan Highway | Raigad | 4.8 km | Paddy fields, villages, rivers |
 | Lonavala Ghat | Khopoli to Lonavala | 4.0 km | Mist, waterfalls, sharp bends |
 | Atal Setu | Sewri to Ulwe | 5.8 km | Blue hour, sea on both sides |
+| Samruddhi Mahamarg | Amane to Nagpur | 6.4 km | Storm clearing, rainbow ahead |
 
 The roads are shortened and the landmarks simplified. Two-wheelers are not allowed on the real
-Sea Link, Coastal Road or Atal Setu; this is the only place to ride one there.
+Sea Link, Coastal Road, Atal Setu or Samruddhi Mahamarg; this is the only place to ride one there.
 
 ## The picture
 
@@ -76,12 +89,12 @@ There is no build step. Edit a file, then run:
 
 ```bash
 npm run stamp   # tells installed copies there is a new version; run it before every push
-npm test        # bots race every road with every bike and check it stays fair
+npm test        # bots race every road with every bike and check it stays fair and every star can be won
 ```
 
 A challenge only works if both phones build the same road. If you change roads, traffic, bikes or the race
-rules, raise the version number in `src/ghost.js` (`packDuel` and `readDuel`), so old links are refused
-instead of being unfair.
+rules, raise the version number in `src/ghost.js` (`packDuel` and `readDuel`) and `src/endless.js` (`packMark`
+and `readMark`), so old links are refused instead of being unfair. New roads are safe to add at the end of the list.
 
 To try it on your computer, serve the folder (`python3 -m http.server`) and open the address it prints.
 
@@ -89,8 +102,10 @@ To try it on your computer, serve the folder (`python3 -m http.server`) and open
 |---|---|
 | `src/data.js` | Bikes, prices, rivals, roads, traffic mix, landmarks along the way. Start here. |
 | `src/sim.js`, `src/track.js` | Race rules and road shape. No graphics, so the tests can run them. |
+| `src/modes.js` | Stars and dares, the daily race and its streak, paints to win |
+| `src/endless.js` | Endless Ride: which roads come up, the pay, and its challenge links |
 | `src/ghost.js` | Records a run, and reads and writes challenge links |
-| `src/world.js`, `src/roads.js` | Shared scenery and the first six roads, then the newer six |
+| `src/world.js`, `src/roads.js` | Shared scenery and the first six roads, then the newer seven |
 | `src/models.js` | Bikes, riders, vehicles |
 | `src/art.js`, `src/geo.js` | Drawn textures and signs, mesh builder |
 | `src/view.js`, `src/post.js` | Camera, weather, effects, and the finishing pass for glow and the three looks |

@@ -4,6 +4,6 @@
   "type": "module",
   "scripts": {
     "stamp": "node tools/stamp.mjs",
-    "test": "node tools/stamp.mjs --check && node test/challenge.mjs && node test/balance.mjs"
+    "test": "node tools/stamp.mjs --check && node test/challenge.mjs && node test/modes.mjs && node test/balance.mjs && node test/stars.mjs"
   }
 }

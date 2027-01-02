@@ -38,8 +38,8 @@ export class Ghost {
 }
 
 export const cleanName = s => [...String(s ?? '').normalize('NFC').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, 12).join('').trim();
-const hex = s => Array.from(new TextEncoder().encode(s), b => b.toString(16).padStart(2, '0')).join('');
-const unhex = h => new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(h.match(/../g) || [], b => parseInt(b, 16)));
+export const hex = s => Array.from(new TextEncoder().encode(s), b => b.toString(16).padStart(2, '0')).join('');
+export const unhex = h => new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(h.match(/../g) || [], b => parseInt(b, 16)));
 
 /* 1.route.bike.seed.time.name.run  The leading 1 is the version: raise it when a change to the road, traffic or bikes makes old challenges unfair. */
 export const packDuel = d => ['1', d.route, d.bike, (d.seed >>> 0).toString(36), Math.round(d.time * 100).toString(36), hex(cleanName(d.name)) || '0', d.run].join('.');

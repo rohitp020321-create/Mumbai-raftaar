@@ -16,6 +16,8 @@ const BIKE_L = 2.0, BIKE_W = 0.7;
 const AHEAD = 420, BEHIND = 70, TRAFFIC_MAX = 30;
 /* A chase starts when wild riding fills the heat, lasts this many seconds, and pays or costs this many rupees. */
 export const CHASE = { near: 0.17, bump: 0.2, crash: 0.25, cool: 0.012, last: 17, grab: 1.4, reward: 300, fine: 200, most: 2 };
+/* Endless Ride: metres of free lane for each car, after this many metres of riding. Starts easy, never stops getting thicker. */
+export const room = m => Math.max(46, 300 / (1 + m / 2200));
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -30,31 +32,37 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const toward = (v, to, by) => (v < to ? Math.min(to, v + by) : Math.max(to, v - by));
 
 export class Race {
-  constructor(track, bike, seed = Date.now(), { police = true } = {}) {
+  /* from, to: the part of the road that is ridden. A normal race is the whole road.
+     endless: one stretch of an Endless Ride. at: metres ridden before it. x, v, boost, heat: how you came off the last one.
+     There you have one life: a crash or the police end it, and the far end is not a finish but the way to the next road. */
+  constructor(track, bike, seed = Date.now(), { police = true, rivals = RIVALS, from = 0, to = track.len, endless = null } = {}) {
     this.track = track; this.route = track.route; this.bike = bike;
     /* The road draws from its own stream, and each car from its own again, so the same seed puts the same
        cars on the road however you ride. Challenges depend on this. */
     this.seed = seed >>> 0; this.rand = rng(seed); this.road = rng(this.seed ^ 0x5bd1e995); this.slots = 0;
     this.police = police; this.heat = 0; this.cop = null; this.chases = 0; this.cops = 0; this.trail = [];
-    this.edge = track.half - 0.45;
+    this.edge = track.half - 0.45; this.from = from; this.to = to; this.endless = endless; this.over = '';
     this.time = 0; this.phase = 'countdown'; this.count = 3.4;
     this.events = []; this.coins = 0; this.nears = 0; this.combo = 0; this.comboT = 0; this.crashes = 0;
     this.finished = [];
+    /* Counted for the dares. Nothing in the race depends on these. */
+    this.tally = { big: 0, combo: 0, vada: 0, coins: 0, holes: 0, wall: 0, shaken: 0, top: 0, boost: 0 };
     const R = this.route;
 
     this.player = {
-      name: 'You', s: 0, x: -1.6, v: 0, vx: 0, boost: 0.4, boosting: false, braking: false,
+      name: 'You', s: from, x: -1.6, v: 0, vx: 0, boost: 0.4, boosting: false, braking: false,
       crash: 0, safe: 0, slip: 0, shake: 0, isPlayer: true,
     };
     const spread = [0.05, 0.015, -0.02, -0.06, -0.1];
-    this.rivals = RIVALS.map((r, i) => ({
-      ...r, index: i, s: 5 + (4 - i) * 4.2, x: i % 2 ? 1.6 : -1.6, v: 0, vx: 0,
+    this.rivals = rivals.map((r, i) => ({
+      ...r, index: i, s: from + 5 + (4 - i) * 4.2, x: i % 2 ? 1.6 : -1.6, v: 0, vx: 0,
       top: Math.max(R.pace, bike.top * 0.86) * (1 + spread[i]), tx: i % 2 ? 1.6 : -1.6, think: this.rand() * 0.3, wob: this.rand() * 9,
     }));
     this.player.x = 0;
+    if (endless) { const p = this.player; p.x = clamp(endless.x || 0, -this.edge, this.edge); p.boost = endless.boost ?? p.boost; this.heat = endless.heat || 0; if (endless.v) { p.v = endless.v; this.phase = 'race'; } }
 
     this.traffic = [];
-    this.nextSpawn = 95;
+    this.nextSpawn = from + (endless?.v ? 160 : 95);
     this.bag = Object.entries(R.mix).flatMap(([k, n]) => Array(n).fill(k));
     this.fillTraffic();
     this.layItems();
@@ -64,17 +72,17 @@ export class Race {
 
   /* Potholes, barricades, vada pav (boost) and coin lines, fixed at the start. */
   layItems() {
-    const { rand, edge } = this, R = this.route, items = [];
-    for (let s = 170; s < this.track.len - 60; s += 55 + rand() * 75) {
+    const { rand, edge, from, to } = this, R = this.route, items = [];
+    for (let s = from + 170; s < to - 60; s += 55 + rand() * 75) {
       if (rand() < R.potholes * 0.7) items.push({ type: 'pothole', s, x: (rand() * 2 - 1) * (edge - 0.8), r: 0.55 + rand() * 0.35 });
     }
-    for (let s = 420; s < this.track.len - 150; s += 260 + rand() * 260) {
+    for (let s = from + 420; s < to - 150; s += 260 + rand() * 260) {
       if (rand() < R.barricades) items.push({ type: 'barricade', s, x: (rand() < 0.5 ? -1 : 1) * (edge - 0.1), r: 0.55 });
     }
-    for (let s = 230; s < this.track.len - 80; s += 270 + rand() * 120) {
+    for (let s = from + 230; s < to - 80; s += 270 + rand() * 120) {
       items.push({ type: 'vada', s, x: (rand() * 2 - 1) * (edge - 0.7), r: 0.9 });
     }
-    for (let s = 120; s < this.track.len - 120; s += 130 + rand() * 90) {
+    for (let s = from + 120; s < to - 120; s += 130 + rand() * 90) {
       const x0 = (rand() * 2 - 1) * (edge - 1.4), sw = (rand() * 2 - 1) * 1.2;
       for (let i = 0; i < 6; i++) items.push({ type: 'coin', s: s + i * 7, x: x0 + sw * Math.sin(i * 0.55), r: 0.95 });
     }
@@ -82,10 +90,14 @@ export class Race {
     this.items = items; this.itemAt = 0;
   }
 
+  /* Average metres from one car to the next, for a car due at s. */
+  spacing(s) { return this.endless ? room(this.endless.at + s - this.from) / this.route.lanes : this.route.gap; }
+  /* Metres ridden, over every road so far. */
+  get ridden() { return (this.endless?.at || 0) + clamp(this.player.s, this.from, this.to) - this.from; }
   /* The next car due on this road. Always the same number of draws, whether or not it is used. */
   slot() {
     const r = this.road, id = ++this.slots, s = this.nextSpawn;
-    this.nextSpawn += this.route.gap * (0.55 + r() * 0.9);
+    this.nextSpawn += this.spacing(s) * (0.55 + r() * 0.9);
     const kind = this.bag[(r() * this.bag.length) | 0], K = KINDS[kind];
     let lane = (r() * this.route.lanes) | 0;
     if (r() < 0.6 && K.l > 6) lane = Math.min(lane, 1);
@@ -132,12 +144,12 @@ export class Race {
     if (p.crash > 0) {
       p.v = Math.max(0, p.v - 26 * dt); p.vx *= 0.94; p.s += p.v * dt;
       p.boosting = false; p.crash -= dt;
-      if (p.crash <= 0) this.respawn();
+      if (p.crash <= 0) { if (this.over) p.crash = 0.001; else this.respawn(); }
       return;
     }
     const auto = this.phase === 'finish';
     const steer = auto ? clamp(-p.x * 0.3, -0.5, 0.5) : clamp(input.steer || 0, -1, 1);
-    p.braking = !auto && !!input.brake;
+    p.braking = auto ? !!this.over : !!input.brake;
     p.boosting = !auto && !!input.boost && p.boost > 0 && !p.braking && p.v > 5;
     p.boost = clamp(p.boost + (p.boosting ? -0.3 : 0.022) * dt, 0, 1);
 
@@ -152,6 +164,7 @@ export class Race {
     const drift = k * p.v * p.v * (this.route.wet ? 0.27 : 0.22) / b.grip;
     p.x += (p.vx - drift) * dt;
     p.s += p.v * dt;
+    if (!auto) { if (p.v > this.tally.top) this.tally.top = p.v; if (p.boosting) this.tally.boost += dt; }
 
     if (Math.abs(p.x) > this.edge) {
       const side = Math.sign(p.x);
@@ -159,6 +172,7 @@ export class Race {
       if (p.vx * side > 0) p.vx = 0;
       if (p.v > 14) {
         p.v -= 13 * dt; p.shake = Math.max(p.shake, 0.25);
+        if (!auto) this.tally.wall++;
         this.emit('scrape', { side });
       }
     }
@@ -182,7 +196,10 @@ export class Race {
     if (p.crash > 0 || p.safe > 0) return;
     p.crash = 1.5; p.shake = 1; p.v *= 0.55; this.crashes++; this.combo = 0; this.wild(CHASE.crash);
     this.emit('crash', { why });
+    if (this.endless) this.end(why);
   }
+  /* Endless Ride: that was your one life. */
+  end(why) { this.over = why; this.player.doneAt = this.time; if (this.cop && !this.cop.done) this.cop.done = 0.001; this.emit('over', { why }); }
 
   /* Pick the clearest line ahead. Used by rivals and by the test bot. */
   bestLine(me, look) {
@@ -247,8 +264,8 @@ export class Race {
 
   /* Wild riding: close passes, knocks and crashes. */
   wild(by) {
-    if (!this.police || this.phase !== 'race' || this.cop || this.chases >= CHASE.most) return;
-    const was = this.heat; this.heat = Math.min(1, was + by);
+    if (!this.police || this.phase !== 'race' || this.cop || this.over || (!this.endless && this.chases >= CHASE.most)) return;
+    const was = this.heat; this.heat = Math.min(1, was + by * (this.endless ? 1 + this.ridden / 8000 : 1));
     if (was < 0.6 && this.heat >= 0.6 && this.heat < 0.95) this.emit('watched');
   }
 
@@ -256,7 +273,7 @@ export class Race {
     const p = this.player, c = this.cop;
     if (!c) {
       this.heat -= Math.sign(this.heat) * CHASE.cool * dt;
-      if (this.heat < 0.95 || this.phase !== 'race' || p.crash > 0 || p.safe > 0 || p.s < 350 || p.s > this.track.len - 850) return;
+      if (this.heat < 0.95 || this.phase !== 'race' || p.crash > 0 || p.safe > 0 || p.s < this.from + (this.endless ? 150 : 350) || p.s > this.to - (this.endless ? 500 : 850)) return;
       this.cop = { s: p.s - 42, x: p.x, v: p.v + 3, vx: 0, tx: p.x, think: 0, left: CHASE.last, grab: 0, done: 0 };
       this.chases++; this.emit('chase'); return;
     }
@@ -273,13 +290,13 @@ export class Race {
     const near = Math.abs(p.s - c.s) < 3.4 && Math.abs(p.x - c.x) < 2.3;
     c.grab = near ? c.grab + dt : Math.max(0, c.grab - dt * 0.6); c.left -= dt;
     if (c.grab > CHASE.grab) {
+      if (this.endless) { p.v *= 0.55; this.phase = 'finish'; this.endChase('caught'); this.end('police'); return; }
       const fine = Math.min(CHASE.fine, this.coins);
       this.coins -= fine; this.cops -= fine; this.combo = 0; p.v *= 0.55; p.shake = Math.max(p.shake, 0.5);
       this.endChase('challan', { fine });
-    } else if (c.left <= 0 || p.s - c.s > 125 || this.phase !== 'race') {
-      this.coins += CHASE.reward; this.cops += CHASE.reward; this.endChase('shaken', { coins: CHASE.reward });
-    }
+    } else if (c.left <= 0 || p.s - c.s > 125 || this.phase !== 'race') this.shaken();
   }
+  shaken() { this.coins += CHASE.reward; this.cops += CHASE.reward; this.tally.shaken++; this.endChase('shaken', { coins: CHASE.reward }); }
   endChase(how, data) { this.cop.done = 0.001; this.heat = -0.3; this.emit(how, data); }
 
   moveTraffic(dt) {
@@ -321,6 +338,7 @@ export class Race {
         t.passed = true;
         if (clear > 0 && clear < 0.85 && p.v - t.v > 7) {
           this.nears++; this.combo++; this.comboT = 3; this.wild(CHASE.near);
+          if (t.l > 6) this.tally.big++; if (this.combo > this.tally.combo) this.tally.combo = this.combo;
           p.boost = Math.min(1, p.boost + 0.09);
           const c = 10 * Math.min(5, this.combo);
           this.coins += c;
@@ -364,11 +382,11 @@ export class Race {
       if (it.s > p.s + 3) break;
       if (it.hit || Math.abs(it.s - p.s) > 1.4 || Math.abs(it.x - p.x) > it.r + 0.15) continue;
       it.hit = true;
-      if (it.type === 'coin') { this.coins += 10; this.emit('coin', { at: it }); }
-      else if (it.type === 'vada') { p.boost = Math.min(1, p.boost + 0.4); this.emit('vada', { at: it }); }
+      if (it.type === 'coin') { this.coins += 10; this.tally.coins++; this.emit('coin', { at: it }); }
+      else if (it.type === 'vada') { p.boost = Math.min(1, p.boost + 0.4); this.tally.vada++; this.emit('vada', { at: it }); }
       else if (it.type === 'pothole') {
         if (p.v < 8 || p.safe > 0) continue;
-        p.v *= this.bike.tough ? 0.94 : 0.8; p.slip = 0.45; p.shake = 0.9; this.combo = 0;
+        this.tally.holes++; p.v *= this.bike.tough ? 0.94 : 0.8; p.slip = 0.45; p.shake = 0.9; this.combo = 0;
         this.emit('pothole', { at: it });
       } else if (p.v > 15) this.crash('barricade');
       else { p.v *= 0.5; this.emit('bump'); }
@@ -376,6 +394,10 @@ export class Race {
   }
 
   checkFinish() {
+    if (this.endless) { /* the next road is as good as a hiding place */
+      const p = this.player; if (this.over || p.doneAt || p.s < this.to) return;
+      p.doneAt = this.time; this.phase = 'finish'; if (this.cop && !this.cop.done) this.shaken(); this.emit('leg'); return;
+    }
     const L = this.track.len;
     for (const r of this.rivals) if (!r.doneAt && r.s >= L) { r.doneAt = this.time; this.finished.push(r); }
     const p = this.player;

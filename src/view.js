@@ -1,7 +1,7 @@
 /* Draws a race: riders, traffic, pickups, camera, weather and sparks. */
 import * as THREE from '../vendor/three.js';
 import { World, materials, bindAtlas, haloMat, ENV } from './world.js';
-import { makeBike, makeVehicle, makeItems } from './models.js';
+import { makeBike, makeVehicle, makeItems, makeGate, makeFlag } from './models.js';
 import { Track, LANE } from './track.js';
 import { Race } from './sim.js';
 import { Post } from './post.js';
@@ -87,7 +87,8 @@ export class View {
   }
   template(kind, v) { const p = this.track.route.plate, k = `${kind}${v}${p}`, m = materials(); return this.templates[k] || (this.templates[k] = makeVehicle(kind, v, p, m.body, m.sign)); }
   take(kind, v) { const k = `${kind}${v}${this.track.route.plate}`, o = this.pool[k]?.pop() || this.template(kind, v).clone(); o.userData.key = k; o.visible = true; this.scene.add(o); return o; }
-  give(o) { o.visible = false; this.veil(o, 0); (this.pool[o.userData.key] ||= []).push(o); }
+  /* Out of the scene while it waits: after a long Endless Ride there are hundreds, and every one left in costs a little each frame. */
+  give(o) { o.visible = false; o.removeFromParent(); this.veil(o, 0); (this.pool[o.userData.key] ||= []).push(o); }
   /* 0 is solid, 3 is nearly clear. */
   veil(o, n) { const u = o.userData; if ((u.veil || 0) === n) return; if (!n) u.fade = 0; u.veil = n; const m = materials(), to = n ? m.ghost[n - 1] : m; o.traverse(q => { if (q.isMesh) q.material = q.material.map ? to.sign : to.body; }); }
   /* Fade whatever sits between the camera and your bike: a rival on your tail, a bus you just cut in front of. */
@@ -96,26 +97,30 @@ export class View {
   makeRider(spec) { const m = materials(), b = makeBike(spec, m.body, m.sign); b.rotation.order = 'YXZ'; this.scene.add(b); return b; }
   setBike(bike, colour) {
     this.bikeSpec = [bike, colour]; if (this.me) { this.me.removeFromParent(); this.me.traverse(o => o.geometry?.dispose()); }
-    this.me = this.makeRider({ kind: bike.kind, paint: colour, jacket: '#2b2f38', helmet: '#f7f3ea', plateText: 'MH 01|BR 0007' }); bindAtlas();
+    this.me = this.makeRider({ kind: bike.kind, paint: colour.c || colour, accent: colour.accent, jacket: '#2b2f38', helmet: '#f7f3ea', plateText: 'MH 01|BR 0007' }); bindAtlas();
   }
 
-  /* ghost: { run, kind } is a recorded ride to draw see-through. It never touches anything. */
-  startRace(bike, seed, { ghost = null, police = true } = {}) {
-    this.clearRace(); this.race = new Race(this.track, bike, seed, { police }); this.chase = ghost; this.tag = null;
+  /* ghost: { run, kind } is a recorded ride to draw see-through. It never touches anything.
+     flags: [{ s, name }], distances to beat on this stretch. The rest goes to the rules in sim.js. */
+  startRace(bike, seed, { ghost = null, police = true, flags = [], ...rules } = {}) {
+    this.clearRace(); this.race = new Race(this.track, bike, seed, { police, ...rules }); this.chase = ghost; this.tag = null; this.flags = flags;
+    if (rules.endless) { const m = materials(), w = this.world.HW, k = w.toFixed(1); this.props ||= {}; [this.gate, this.flag] = this.props[k] ||= [makeGate(w, m.body, m.sign), makeFlag(w, m.body)]; bindAtlas(); this.scene.add(this.gate, this.flag); this.gate.visible = true; this.flag.visible = false; this.plant(this.gate, this.race.to); }
     if (!this.cop) { this.cop = this.makeRider({ kind: 'classic', paint: '#f7f5ef', jacket: '#b8995c', helmet: '#f7f5ef', plateText: 'MH 01|POLICE 100' }); bindAtlas(); } this.cop.visible = false;
     if (ghost && this.shade?.kind !== ghost.kind) { if (this.shade) { this.shade.o.removeFromParent(); this.shade.o.traverse(o => o.geometry?.dispose()); } const o = this.makeRider({ kind: ghost.kind, paint: '#7fd8ff', jacket: '#d8f3ff', helmet: '#ffffff', plateText: 'MH 01|GHOST', lite: true }); this.shade = { o, kind: ghost.kind }; bindAtlas(); }
     if (this.shade) this.shade.o.visible = false; this.mode = 'race'; this.camT = 0; this.sway = this.race.player.x; this.shake = 0; this.crashT = 0;
     if (!this.foes) { this.foes = RIVALS.map((r, i) => this.makeRider({ ...r, lite: true, plateText: `MH 0${i + 1}|${r.name.slice(0, 2).toUpperCase()} ${1100 + i * 1371}` })); bindAtlas(); }
-    for (const f of this.foes) f.visible = true;
+    this.foes.forEach((f, i) => { f.visible = i < this.race.rivals.length; });
     this.drawn = this.race.items.map(it => { const o = this.items[it.type].clone(), p = this.track.pos(it.s, it.x, it.type === 'coin' ? 0.75 : it.type === 'vada' ? 0.8 : 0); o.position.set(p.x, p.y, p.z); o.rotation.set(0, -p.h, 0); o.visible = false; this.scene.add(o); return { o, it, y: p.y }; });
     return this.race;
   }
   clearRace() {
     for (const o of this.live.values()) this.give(o); this.live.clear(); for (const d of this.drawn || []) d.o.removeFromParent(); this.drawn = [];
-    for (const f of [...(this.foes || []), this.cop, this.shade?.o]) if (f) f.visible = false; this.tag = null; if (!this.race && this.oncoming) return; this.race = null;
+    for (const f of [...(this.foes || []), this.cop, this.shade?.o, this.gate, this.flag]) if (f) f.visible = false; this.tag = null; if (!this.race && this.oncoming) return; this.race = null;
     if (this.me) { const u = this.me.userData.rider; u.position.set(0, 0, 0); u.rotation.set(0, 0, 0); }
   }
   home(mode) { this.clearRace(); this.mode = mode; }
+  /* Stand something across the road. */
+  plant(o, s) { const p = this.track.pos(s, 0, 0, this.q); o.position.set(p.x, p.y, p.z); o.rotation.y = -p.h; }
 
   spray(p, n, colour, speed, size, up = 3) {
     const c = new THREE.Color(colour);
@@ -128,8 +133,8 @@ export class View {
     if (e.type === 'coin') go(p, 5, '#ffd23e', 2, 0.07); else if (e.type === 'vada') go(p, 14, '#ffb03a', 3, 0.1);
     else if (e.type === 'scrape' && Math.random() < 0.5) go(p, 3, '#ffcf6a', 2, 0.05, 2); else if (e.type === 'bump') go(p, 7, '#ffd98a', 3, 0.06);
     else if (e.type === 'pothole') go(p, 12, this.track.route.wet ? '#a9b9c2' : '#a08c70', 3, 0.1); else if (e.type === 'crash') { this.crashT = 0; go(p, 34, '#ffcf6a', 6, 0.09, 5); }
-    else if (e.type === 'shaken') go(p, 16, '#ffd23e', 3, 0.08); else if (e.type === 'challan') go(p, 10, '#f7f5ef', 3, 0.05);
-    else if (e.type === 'finish' && e.place <= 3) for (const c of ['#ff9a14', '#ffcf2a', '#ff7a1a']) { const q = this.me.position.clone().addScaledVector(f, 7); q.y += 3.4; go(q, 28, c, 7, 0.13, 4); }
+    else if (e.type === 'shaken') go(p, 16, '#ffd23e', 3, 0.08); else if (e.type === 'challan' || e.type === 'caught') go(p, 10, '#f7f5ef', 3, 0.05);
+    else if (e.type === 'leg' || (e.type === 'finish' && e.place <= 3)) for (const c of ['#ff9a14', '#ffcf2a', '#ff7a1a']) { const q = this.me.position.clone().addScaledVector(f, 7); q.y += 3.4; go(q, 28, c, 7, 0.13, 4); }
   }
   fwd(o) { const h = this.track.at(o.s, this.q).h; return new THREE.Vector3(Math.sin(h), 0, -Math.cos(h)); }
 
@@ -169,6 +174,11 @@ export class View {
         /* Out of the way when it is on top of you or behind you, where it would only block the view. */
         o.visible = d > -1.5 && d < 520 && g.s < T.len + 120 && !(d < 1.6 && Math.abs(g.x - p.x) < 0.8);
         if (o.visible) { this.ride(o, g, dt); this.veil(o, d < 3 ? 3 : 2); light(o.position, 0, 0.95, 0.9, this.q.h, 1.7, 0.35, 0.8, 1); this.tag = o.position; }
+      }
+
+      if (this.flags.length) { /* the next distance to beat, with its name above the pole */
+        const f = this.flags.find(q => q.s > p.s - 2), o = this.flag; o.visible = !!f && f.s - p.s < 420; this.tag = null;
+        if (o.visible) { this.plant(o, f.s); const q = T.pos(f.s, -this.world.HW - 0.6, 3.7, this.q); this.tag = (this.tip ||= new THREE.Vector3()).set(q.x, q.y, q.z); this.tagName = f.name; }
       }
 
       const seen = new Set();

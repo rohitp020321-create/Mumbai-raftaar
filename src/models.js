@@ -22,9 +22,9 @@ const SHAPES = {
   classic: { seat: 0.78, lean: 0.06, bar: 1.04, barW: 0.78, tail: 0.84, tyre: 0.14, peg: [0.36, 0.02], fat: 1.12 },
   sport: { seat: 0.84, lean: 0.62, bar: 0.9, barW: 0.6, tail: 1.08, tyre: 0.19, peg: [0.46, 0.36], fat: 1.05 },
 };
-export function makeBike({ kind, paint, jacket = '#24262b', helmet = '#f7f3ea', plateText, lite = false }, mat, signMat) {
+export function makeBike({ kind, paint, accent, jacket = '#24262b', helmet = '#f7f3ea', plateText, lite = false }, mat, signMat) {
   const s = SHAPES[kind], f = s.fat, g = new Geo(), d = new Geo(true), group = new THREE.Group(), sport = kind === 'sport', classic = kind === 'classic';
-  const dk = mixc(paint, '#000', 0.35), pale = mixc(paint, '#fff', 0.55), R = 0.31, on = v => { g.shine = v; }; g.round = true; g.lite = lite;
+  const dk = mixc(paint, '#000', 0.35), pale = accent || mixc(paint, '#fff', 0.55), R = 0.31, on = v => { g.shine = v; }; g.round = true; g.lite = lite;
   /* frame, engine, exhaust */
   on(0.25); g.tube([0, 0.97, -0.5], [0, 0.44, -0.12], 0.08, 0.07, DARK); g.tube([0, 0.9, -0.44], [0, s.seat - 0.06, 0.3], 0.07, 0.06, DARK); g.tube([0, 0.44, -0.3], [0, 0.3, 0.2], 0.06, 0.06, DARK); g.tube([0, 0.34, 0.24], [0, s.seat - 0.1, 0.36], 0.06, 0.06, DARK);
   on(0.55); g.cyl(0, 0.24, 0.06, 0.32, 0.28, '#6b7078', { n: 16, rz: Math.PI / 2 }); g.cyl(0, 0.27, -0.13, 0.25, 0.24, '#5a5e66', { n: 14, rz: Math.PI / 2 });
@@ -248,4 +248,18 @@ export function makeItems(mat) {
     for (let i = 0; i < 7; i++) g.ball(Math.cos(i * 2.4) * (1.1 + i % 3 * 0.12), 0.04, Math.sin(i * 2.4) * 1.35, 0.14, 0.1, 0.16, '#8a837b', { d: 0 });
   });
   return out;
+}
+
+/* Endless Ride: the arch where one road ends and the next begins, and the flag that marks a distance to beat. */
+export function makeGate(half, mat, signMat) {
+  const g = new Geo(), d = new Geo(true), o = new THREE.Group(), a = half + 0.8, next = signs().next, w = Math.min(10.4, half * 1.7), c = ['#17181b', '#ffc21a'];
+  for (const x of [-a, a]) for (let i = 0; i < 8; i++) g.block(x, i * 0.95, 0, 0.5, 0.95, 0.5, c[i % 2]);
+  g.box(0, 7.4, 0, a * 2 + 0.5, w / next.a + 0.5, 0.3, c[0]); d.sign(0, 7.4, 0.2, w, w / next.a, next, 0.5);
+  for (let i = 0; i < 22; i++) { const x = (i - 10.5) * a / 11, y = 7.4 - w / next.a / 2 - 0.25; g.tri([x - a / 24, y, 0.1], [x + a / 24, y, 0.1], [x, y - 0.7, 0.1], ['#ff8a1c', '#ffc21a', '#e8413a'][i % 3]); }
+  for (let i = 0; i < 16; i++) for (const z of [0, 1]) g.box((i - 7.5) * half / 8, 0.035, z * 0.7 - 0.35, half / 8, 0.03, 0.7, (i + z) % 2 ? '#f7f5ef' : '#17181b');
+  o.add(g.build(mat), d.build(signMat)); return o;
+}
+export function makeFlag(half, mat) {
+  const g = new Geo(), x = -half - 0.6, c = '#7fd8ff'; g.tube([x, 0, 0], [x, 5.2, 0], 0.13, 0.1, '#f2f4f5', { n: 6 }); g.ball(x, 5.25, 0, 0.26, 0.26, 0.26, '#ffc21a', { d: 0 });
+  g.tri([x, 5.1, 0], [x, 3.5, 0], [x + 2.5, 4.3, 0], c, 0.35); g.box(0, 0.035, 0, half * 2, 0.03, 0.4, c, { glow: 0.6 }); return g.build(mat);
 }
