@@ -25,9 +25,18 @@ export const STONE = `uniform sampler2D tC, tN; uniform vec4 uS; uniform float u
   float rough = clamp(uS.y - (b.b - .5) * .5, .25, 1.); n = bump(n, vP, q, (b.rg - .5) * 2. * uS.z / (1. + length(cameraPosition - vP) * .02)); gl_FragColor = vec4(haze(shine(alb, n, v, rough, 0., vT.a, sunAt(vS)), vP), 1.); }`;
 export const SEA = `uniform sampler2D tN; void main(){ vec3 d = vP - cameraPosition; float l = length(d); vec3 v = -d / l; vec2 p = vP.xz; float calm = 1. / (1. + l * .006);
   vec3 a = texture2D(tN, p * .047 + vec2(uT * .013, uT * .009)).rgb, b = texture2D(tN, p * .0131 + vec2(-uT * .0045, uT * .0062)).rgb, c = texture2D(tN, p * .21 + vec2(uT * .035, -uT * .028)).rgb;
-  vec2 s = (a.rg - .5) * .55 + (b.rg - .5) * .75 + (c.rg - .5) * .35 * calm; s *= mix(.55, 1., calm); vec3 n = normalize(vec3(s.x, 1., s.y)); float nv = max(dot(n, v), .02), F = .02 + .98 * pow(1. - nv, 5.); vec3 r = reflect(-v, n); r.y = abs(r.y) + .02; r = normalize(r);
-  vec3 deep = vec3(.010, .030, .036) * skyLight(vec3(0., 1., 0.)) * 1.6, col = mix(deep, mirror(r, .12 + .30 * (1. - calm)), F); col += uSunC * glint(n, v, .16 + .12 * (1. - calm), vec3(.02)) * .8;
-  float foam = smoothstep(.60, .80, a.b * .6 + b.b * .5) * calm; col = mix(col, vec3(.55) * skyLight(vec3(0., 1., 0.)), foam * .35); gl_FragColor = vec4(haze(col, vP), 1.); }`;
+  vec2 s = (a.rg - .5) * .55 + (b.rg - .5) * .75 + (c.rg - .5) * .35 * calm; s *= mix(.55, 1., calm); vec3 n = normalize(vec3(s.x, 1., s.y)); float nv = max(dot(n, v), .02), F = .02 + .98 * pow(1. - nv, 5.); vec3 r = reflect(-v, n), up = skyLight(vec3(0., 1., 0.)), deep = vec3(.010, .030, .036) * up * 1.6; r.y = abs(r.y) + .02;
+  #ifdef OPEN
+  /* far out one sees the faces of the waves that lean this way: they mirror a higher, bluer sky, and less of it */
+  float far = 1. - calm; F = .02 + .98 * pow(1. - max(nv, .07 + .17 * far), 5.); r.y += .20 * far; deep = mix(vec3(.010, .034, .042), vec3(.011, .044, .064), far) * up * 1.9;
+  #endif
+  r = normalize(r); vec3 col = mix(deep, mirror(r, .12 + .30 * (1. - calm)), F); col += uSunC * glint(n, v, .16 + .12 * (1. - calm), vec3(.02)) * .8;
+  float foam = smoothstep(.60, .80, a.b * .6 + b.b * .5) * calm; col = mix(col, vec3(.55) * skyLight(vec3(0., 1., 0.)), foam * .35);
+  #ifdef OPEN
+  gl_FragColor = vec4(haze(col, cameraPosition + d * mix(1., .5, far)), 1.); }
+  #else
+  gl_FragColor = vec4(haze(col, vP), 1.); }
+  #endif`;
 
 /* Buildings, lamps, people and street furniture. mark: kind, window number.
    kinds: 0 plaster, 1 window picture, 2 plain paint, 3 tower wall, 4 lamp, 5 metal, 6 bark, 7 leaves (own material), 8 shirt, 9 trousers, 10 skin, 11 hair and shoes, 12 printed board, 13 gold, 14 water.
@@ -59,6 +68,8 @@ uniform sampler2D tS;
 /* A line a metres to each side of d = 0, never thinner than what the screen can show. */
 vec3 warmth(float a){ return fract(a * 7.3) < .55 ? vec3(1., .78, .50) : vec3(.78, .90, 1.); }
 float bar(float d, float a, float w){ return clamp((a - d) / max(w, 1e-4) + .5, 0., 1.); }
+/* Pierced stone, below zero where it is open: a lattice of stars, balusters, four-lobed openings, rows of pointed niches. */
+float pierce(vec2 k, float id){ vec2 f = fract(k) - .5, a = abs(f); float y = f.y + .5; return id < .5 ? min(max(a.x, a.y), (a.x + a.y) * .7071) - .30 : id < 1.5 ? .13 + .19 * smoothstep(.02, .30, y) * smoothstep(.74, .34, y) + .14 * smoothstep(.80, .98, y) - a.x : id < 2.5 ? min(length(a - vec2(.15, 0.)), length(a - vec2(0., .15))) - .16 : max(max(a.x - .30, .07 - y), length(vec2(a.x + .16, max(y - .50, 0.))) - .46); }
 float grime(vec2 q, float seed){ float s = dot(texture2D(tC, vec2(q.x / 5.3, q.y / 37.) + seed * .1).rgb, vec3(1.5)), g = dot(texture2D(tC, q / 19. + seed * .07).rgb, vec3(1.5)); return smoothstep(.5, 1.2, s) * .6 + smoothstep(.45, 1.25, g) * .4; }
 #endif
 const vec3 SHIRT[10] = vec3[10](vec3(.72, .70, .66), vec3(.10, .24, .48), vec3(.50, .04, .04), vec3(.62, .36, .04), vec3(.025, .025, .03), vec3(.05, .26, .17), vec3(.58, .16, .30), vec3(.30, .44, .58), vec3(.70, .48, .28), vec3(.20, .07, .28));
@@ -109,6 +120,14 @@ void main(){
     vec2 B = id < .5 ? vec2(.84, .42) : vec2(.40, .21), q = vUv * 2., k; float row = floor(q.y / B.y); k = vec2(q.x / B.x + mod(row, 2.) * .5 + hash(vec2(row, 4.)) * .2, q.y / B.y); vec2 c = floor(k), f = fract(k) * B, w = fwidth(q); float far = smoothstep(.2, .7, max(w.x / B.x, w.y / B.y)), d = min(min(f.x, B.x - f.x), min(f.y, B.y - f.y)), joint = bar(d, .011, max(w.x, w.y)) * (1. - far), t = hash(c), u = hash(c + 17.), g = grime(q, seed);
     float grain = dot(texture2D(tC, q / 1.7 + t).rgb, vec3(1.5)); alb = vT.rgb * mix(mix(vec3(.66, .63, .62), vec3(1.16, 1.10, 1.), t), vec3(.92, .88, .83), far) * mix(vec3(1.), vec3(.86, .92, 1.02), u * .5) * mix(.62, 1.12, grain) * mix(.52, 1.05, g); alb = mix(alb, vT.rgb * .40, joint * .8); rough = .9;
     vec2 e = vec2(smoothstep(.03, .0, f.x) - smoothstep(.03, .0, B.x - f.x), smoothstep(.03, .0, f.y) - smoothstep(.03, .0, B.y - f.y)); n = bump(n, vP, q, (-e * .55 + (vec2(u, t) - .5) * .10) * (1. - far)); }
+  else if (kind == 22.) { /* pierced and carved stone */
+    vec2 q = vUv * 2., k = q / (id < .5 ? vec2(.5) : id < 1.5 ? vec2(.36, .96) : id < 2.5 ? vec2(.8) : vec2(.56, .9)); float w = max(fwidth(k.x), fwidth(k.y)), far = smoothstep(.3, .9, w), d = pierce(k, id); vec2 e = vec2(.03, 0.), g = vec2(pierce(k + e, id), pierce(k + e.yx, id)) - d; float hole = mix(smoothstep(w * .6 + .01, -w * .6 - .01, d), .42, far);
+    alb = vT.rgb * mix(.62, 1.05, grime(q + vP.xz, seed)) * mix(1., .07, hole); ao *= 1. - .6 * hole; n = bump(n, vP, q, clamp(g / .03, -1.5, 1.5) * .7 * smoothstep(.14, .02, d) * (1. - hole) * (1. - far)); glow = vec3(1., .58, .26) * hole * uLit * .30; }
+  else if (kind == 24.) { /* hide, feathers, cloth: each copy its own paint */
+    float g = dot(texture2D(tC, vUv * 2. / 1.7 + seed).rgb, vec3(1.5)); alb = vT.rgb * mix(.82, 1.12, smoothstep(.5, 1.2, g)); rough = .72; }
+  else if (kind == 23.) { /* a clock: pale glass, black strokes and hands, lit from behind after dark */
+    vec2 q = vUv * 4. - 1.; float r = length(q), a = atan(q.x, q.y) / 6.28318, w = fwidth(r) + .003, h = abs(fract(a * 12. + .5) - .5) / 12. * 6.28318 * r, m = abs(fract(a * 60. + .5) - .5) / 60. * 6.28318 * r, k = bar(h, .030, w) * step(.62, r) * step(r, .84) + bar(m, .008, w) * step(.80, r) * step(r, .88);
+    vec2 A = vec2(-.50, .866), M = vec2(.866, .5); float s = clamp(dot(q, A), -.1, .48), t = clamp(dot(q, M), -.14, .74); k = clamp(k + bar(length(q - A * s), .045, w) + bar(length(q - M * t), .028, w) + smoothstep(.91 - w, .91 + w, r), 0., 1.); alb = mix(vec3(.80, .77, .67), vec3(.02, .02, .022), k); if (r > 1.01) alb = vec3(.30, .22, .13); rough = .5; glow = alb * uLit * 1.1 * step(r, .92); }
   else if (kind == 21.) { /* a line of coloured light along an edge, on about two buildings in three */
     float a = hash(vec2(seed, 8.1)), b = hash(vec2(seed, 2.9)); vec3 t = b < .26 ? vec3(.10, .72, 1.) : b < .46 ? vec3(1., .12, .55) : b < .64 ? vec3(1., .48, .08) : b < .82 ? vec3(.75, .88, 1.) : vec3(.42, .22, 1.); alb = vec3(.30, .31, .32); metal = .4; glow = t * step(a, .68) * uLit * uLit * 3.2; }
   else if (kind == 19.) { /* corrugated sheet, rusting from the overlaps */
@@ -231,7 +250,7 @@ export class Stage {
   }
   water() {
     const t = this.store.waves ||= Stage.waves();
-    const g = new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2); g.setAttribute('tint', new THREE.BufferAttribute(new Uint8Array(16).fill(255), 4, true)); const m = this.keep(mat(SEA, { tN: { value: t } })), q = new THREE.Mesh(g, m); q.position.y = -3.2; q.renderOrder = 10; q.frustumCulled = false; this.sea = q; this.keep(g); this.group.add(q); q.layers.enable(2);
+    const g = new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2); g.setAttribute('tint', new THREE.BufferAttribute(new Uint8Array(16).fill(255), 4, true)); const m = this.keep(mat(SEA, { tN: { value: t } }, { defines: this.look ? { OPEN: '' } : {} })), q = new THREE.Mesh(g, m); q.position.y = -3.2; q.renderOrder = 10; q.frustumCulled = false; this.sea = q; this.keep(g); this.group.add(q); q.layers.enable(2);
   }
   bake() {
     const near = new Set(['road', 'slabs', 'plaster', 'bed', 'sand']); this.meshes = [];

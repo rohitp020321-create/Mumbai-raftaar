@@ -22,7 +22,7 @@ export const SKIES = {
   evening: { sun: [-72, 12], sunC: [6.4, 3.3, 1.45], gain: 1, vivid: 0.12, fill: 0.66, floor: 1, disc: [30, 17, 7, 1], fog: [0.00095, 0.9, 0.94, 0], lamp: [0.55, 0.34, 0.16], lit: 1, soft: 2.2, film: { exp: 0.74, glow: 0.08, tone: [1.0, 1.36, 1.2, 0.012] } },
   day: { sun: [-135, 46], sunC: [1.5, 1.38, 1.18], gain: 1, vivid: 0.4, fill: 1, floor: 1, disc: [60, 56, 48, 1], fog: [0.0008, 1, 0.9, 0], lamp: [0, 0, 0], lit: 0, soft: 1.0, film: { exp: 2.1, glow: 0.05, tone: [1.0, 1.36, 1.24, 0.01] } },
   sunrise: { sun: [38, 5.5], sunC: [4.4, 2.3, 0.85], disc: [30, 18, 8, 1], fog: [0.0012, 1, 0.95, 0], lit: 0.35, soft: 2.2, film: { exp: 0.82, glow: 0.07 } },
-  gold: { sun: [-58, 12], sunC: [4.4, 3.3, 2.0], disc: [34, 26, 15, 1], fog: [0.0012, 1, 0.94, 0], soft: 2, film: { exp: 0.85, glow: 0.06 } },
+  gold: { sun: [-58, 12], sunC: [4.4, 3.3, 2.0], disc: [34, 26, 15, 1], fog: [0.0012, 1, 0.94, 0], soft: 2, film: { exp: 1.0, glow: 0.06 } },
   noon: { sun: [-40, 52], sunC: [2.9, 2.8, 2.6], disc: [60, 57, 50, 1], fog: [0.0007, 1, 0.9, 0], film: { exp: 1.0 } },
   hot: { sun: [-62, 32], sunC: [3.9, 3.5, 2.9], disc: [60, 54, 44, 1], fog: [0.0012, 1.05, 0.95, 0], film: { exp: 0.88 } },
   rainclear: { sun: [-52, 40], sunC: [2.5, 2.4, 2.2], disc: [40, 38, 34, 1], fog: [0.0011, 1, 0.95, 0], film: { exp: 1.05 } },
@@ -45,8 +45,8 @@ const skies = {}, here = {}, skyOf = name => skies[name] ||= Promise.all([json(`
 let soil = null; const still = f => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(f)); i.src = at(f); }), grounds = () => soil ||= json('earth.json').then(async earth => { const names = Object.keys(earth), pics = await Promise.all(names.map(n => still(`g-${n}.webp`))); store.ground = Object.fromEntries(names.map((n, i) => [n, pics[i]])); store.ground.sand = store.sandC.image; earth.sand = { mean: [0.226, 0.172, 0.108], size: 2.5 }; store.earth = earth; }).catch(e => { soil = null; throw e; });
 
 /* Buildings come in families, fetched when a road first needs them, with one sheet of windows and shops for all. */
-const stood = {}, have = {}, family = name => stood[name] ||= bytes(`h-${name}.bin`).then(b => { Object.assign(store.city, readCity(b)); have[name] = true; }).catch(e => { stood[name] = null; throw e; });
-let front = null; const fronts = () => front ||= Promise.all([pic('fro-c.webp', { sharp: 4, colour: true, clamp: true }), pic('fro-l.webp', { sharp: 4, clamp: true }), json('fronts.json'), pic('flora.webp', { sharp: 4, colour: true, clamp: true })]).then(([c, l, spots, flora]) => { store.froC = c; store.froL = l; store.flora = flora; store.frontTowers = [0, 1, 2].map(i => new THREE.Vector4(...spots[`tower${i}`].slice(0, 4))); }).catch(e => { front = null; throw e; }), homesOf = route => LOOKS[route.id]?.homes?.split(' ') || [];
+const stood = {}, have = {}, family = name => stood[name] ||= bytes(`${name}.bin`).then(b => { Object.assign(store.city, readCity(b)); have[name] = true; }).catch(e => { stood[name] = null; throw e; });
+let front = null; const fronts = () => front ||= Promise.all([pic('fro-c.webp', { sharp: 4, colour: true, clamp: true }), pic('fro-l.webp', { sharp: 4, clamp: true }), json('fronts.json'), pic('flora.webp', { sharp: 4, colour: true, clamp: true })]).then(([c, l, spots, flora]) => { store.froC = c; store.froL = l; store.flora = flora; store.frontTowers = [0, 1, 2].map(i => new THREE.Vector4(...spots[`tower${i}`].slice(0, 4))); }).catch(e => { front = null; throw e; }), homesOf = route => { const k = LOOKS[route.id] || {}; return [...(k.homes?.split(' ') || []).map(n => `h-${n}`), ...(k.places?.split(' ') || []).map(n => `p-${n}`)]; };
 
 /* Traffic comes one file per kind of vehicle, fetched when a road first needs it. Town buses share a body; the police drive the SUV. */
 const got = {}, traffic = {};

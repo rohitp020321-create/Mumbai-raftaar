@@ -11,6 +11,8 @@ import { rng } from './sim.js';
 import { carLight } from './realcar.js';
 import { signs as boards } from './realsigns.js';
 import { Woods, Bed, TREES, PALMS, GROUPS, cards, rocky, stone } from './realgreen.js';
+import { PLACES } from './realplaces.js';
+import { horizon } from './realfar.js';
 
 const MED = 1.8, BLOCK = 150, old = World.prototype, lum = c => c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722, clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 /* What a colour in an old recipe means on the ground. */
@@ -24,7 +26,7 @@ const LUSH = [[0, 5, 0.9], [1, 4, 1.15], [5, 1.6, 1.2], [6, 1.1, 1.2], [4, 1, 1]
 const BASE = { pave: 'paving', stone: 'cement', wall: 'panel', rock: 'rock', crag: 'moss', green: 'grass', wood: 'canopy', brown: 'dust', red: 'redmud', sand: 'sand', grey: 'cement', dark: 'tar', blue: 'cement', dry: [1.25, 1.08, 0.8], top: 'tar' };
 export const LOOKS = {
   palm: { sky: 'sunrise', green: 'turf', homes: 'towers', weeds: [[0, 5, 0.85], [2, 2, 1.4], [4, 1, 0.95], [7, 0.3, 1.7], [10, 0.12, 3]], thick: 0.34 },
-  sobo: { sky: 'gold', pave: 'flags', green: 'grass', brown: 'cement', homes: 'stone' },
+  sobo: { sky: 'gold', pave: 'flags', green: 'grass', brown: 'cement', homes: 'stone', places: 'fort' },
   sealink: { sky: 'noon', pave: 'panel', homes: 'towers glass' },
   ghodbunder: { sky: 'lowcloud', pave: 'blocks', green: 'lawn', brown: 'redmud', homes: 'towers', weeds: LUSH, thick: 0.6, trees: 9 },
   weh: { sky: 'monsoon', pave: 'blocks', green: 'lawn', brown: 'redmud', homes: 'towers glass village flats', weeds: LUSH, thick: 0.3 },
@@ -38,7 +40,7 @@ export const LOOKS = {
   bkc: { sky: 'night', damp: true, pave: 'blocks', green: 'lawn', brown: 'cement', homes: 'glass towers' },
   malabar: { sky: 'dusk', pave: 'flags', green: 'turf', homes: 'towers flats glass', weeds: [[1, 2, 1], [5, 2, 1.1], [8, 1.4, 1.8], [7, 0.8, 1.6], [0, 3, 0.8]], thick: 0.22, trees: 9 },
   aarey: { sky: 'forest', pave: 'redmud', green: 'lawn', brown: 'redmud', top: 'mud', weeds: [[1, 4, 1.2], [5, 4, 1.35], [0, 3, 0.95], [6, 1.8, 1.3], [7, 0.4, 1.8], [8, 0.6, 2.1], [4, 0.6, 1]], thick: 0.75, trees: 8 },
-  oval: { sky: 'sunday', pave: 'flags', green: 'lawn', brown: 'dust', homes: 'stone towers glass flats' },
+  oval: { sky: 'sunday', pave: 'flags', green: 'lawn', brown: 'dust', homes: 'stone towers glass flats', places: 'fort' },
   course: { sky: 'sunday', pave: 'blocks', green: 'lawn', brown: 'dust', homes: 'towers glass' },
 };
 
@@ -64,6 +66,7 @@ export class RealRoad extends Stage {
     super(); const route = track.route, loop = track.loop, HW = track.half, two = !!route.oncoming; Object.assign(this, { track, route, store, sky, env: ENV[route.id], look: { ...BASE, ...LOOKS[route.id] }, group: new THREE.Group(), blocks: [], own: [], movers: [], herds: [], spots: [], halos: [], sheets: new Map(), flock: new Map(), patches: [], layers: [], posts: [], glowers: [], tunnels: [], woods: new Woods(), beds: new Map(), plots: [], stones: [[], [], []], tris: 0, dim: 0, HW, MX: HW + MED / 2, L: -HW, R: two ? HW * 3 + MED : HW, start: loop ? 0 : -PRE, stop: loop ? track.len : track.len + POST, end: loop ? track.len : track.len + POST - 30 });
     const seed = route.id.split('').reduce((a, c) => a * 31 + c.charCodeAt(0), 7); this.r = rng(seed); this.q = rng(seed + 1); for (let s = this.start; s < this.stop; s += BLOCK) this.blocks.push({ s, solid: new Patch(this, s), sign: new Quiet(true), lot: new Lot(), pool: new Geo(true), fac: [0, 1, 2, 3].map(() => new Geo(true)) });
     this.trace(); this.lights(); this.surfaces(); this[route.id](); this.furniture(); this.flat = null; this.extras?.[route.id]?.call(this); this.roads(); if (this.env.sea) Stage.prototype.water.call(this); this.bake(); for (const h of this.flock.values()) if (h.at.length) h.done(); Stage.prototype.halos.call(this);
+    const w = this.way, far = horizon(route.id, loop ? 0 : Math.atan2(w.x[w.n - 1] - w.x[0], w.z[0] - w.z[w.n - 1]), this.fog, this.look); if (far) { this.keep(...far.userData.trash); this.group.add(far); }
     const b = this.tunnels.flat(); ROADSIDE.uBore.value.set(b[0] ?? 1e7, b[1] ?? -1e7, b[2] ?? 1e7, b[3] ?? -1e7);
   }
 
@@ -215,22 +218,18 @@ export class RealRoad extends Stage {
   walls(k, pts, y0, h, tint, id) { const r = this.q, V = Math.floor(r() * 9) * 6.4; let u = Math.floor(r() * 9) * 12.8; k.kind = 3; k.id = id; const n = pts.length; for (let i = 0; i < n; i++) { const p = pts[i], q = pts[(i + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]), d = l < 3 ? l : Math.max(1, Math.round(l / 3.2)) * 3.2; k.quad([p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y0 + h, q[1]], [p[0], y0 + h, p[1]], tint, [0.7, 0.7, 1, 1], [[u, V], [u + d, V], [u + d, V + h], [u, V + h]]); u += d; } k.kind = 2; }
   tower(b, style, pts, h, tint, y0 = 0) { const k = b.lot, c = rgb(tint).map(v => v * 0.8); let a = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; a += p[0] * q[1] - q[0] * p[1]; } if (a > 0) pts = pts.slice().reverse(); this.walls(k, pts, y0, h, c, [0, 1, 2, 0][style]); const t = [0.2, 0.19, 0.17]; for (let i = 1; i < pts.length - 1; i++) { const q = [pts[0], pts[i], pts[i + 1]].map(p => k.v([p[0], y0 + h, p[1]], [0, 1, 0], 0, 0, t, 1)); k.i.push(q[0], q[1], q[2]); } }
   slab(b, style, w, d, h, tint, o = {}) {
-    if (!this.loud && this.raise(b, style === 3 ? 'sto' : style === 2 ? 'gls' : h < 31 ? 'flat' : 'tow', this.hand, { x: (o.x || 0) - this.hand * w / 2, y: o.y, z: o.z, d, h, w, paint: this.paint(tint) })) return;
+    if (this.raise(b, style === 3 ? 'sto' : style === 2 ? 'gls' : h < 31 ? 'flat' : 'tow', this.hand, { x: (o.x || 0) - this.hand * w / 2, y: o.y, z: o.z, d, h, w, paint: this.paint(tint) })) return;
     const x = o.x || 0, z = o.z || 0, y = o.y || 0, k = b.lot, r = this.q, c = rgb(tint).map(v => v * 0.75); this.tower(b, style, [[x - w / 2, z - d / 2], [x - w / 2, z + d / 2], [x + w / 2, z + d / 2], [x + w / 2, z - d / 2]], h, tint, y); if (o.bare) return; k.kind = 2; const t = y + h, e = 0.15; for (const [a, b2, c2, d2] of [[x - w / 2 - e, x + w / 2 + e, z - d / 2 - e, z - d / 2 + e], [x - w / 2 - e, x + w / 2 + e, z + d / 2 - e, z + d / 2 + e], [x - w / 2 - e, x - w / 2 + e, z - d / 2, z + d / 2], [x + w / 2 - e, x + w / 2 + e, z - d / 2, z + d / 2]]) k.box(a, b2, t - 0.35, t + 1, c2, d2, c); const q = Math.min(5, w * 0.35); k.box(x + w * 0.18 - q / 2, x + w * 0.18 + q / 2, t, t + 3.2, z - d * 0.1 - q / 2, z - d * 0.1 + q / 2, c.map(v => v * 0.9)); for (let i = 0; i < 2 + r() * 2; i++) { const a = x + (r() - 0.5) * w * 0.7, f = z + (r() - 0.5) * d * 0.7; k.pipe([[a, t, f], [a, t + 1.7, f], [a, t + 1.85, f]], [0.75, 0.75, 0.3], r() < 0.7 ? [0.02, 0.02, 0.022] : [0.05, 0.16, 0.4], 10); }
   }
   deco(b, w, d, h, tint, side) { const c = this.store.city; let best = null, e = 1e9; for (const n of Object.keys(c)) if (n[0] === 'd') { const g = c[n][0].userData.size, k = Math.abs(g[2] - d) + Math.abs(g[1] - h) * 0.2 + this.q() * 5; if (k < e) { e = k; best = n; } } this.home(best, this.putAt(b.solid, -side * w / 2, 0, 0, side < 0 ? Math.PI : 0)); }
   /* A building from the library, drawn in full close by. paint: this copy's own wall colour. */
   home(name, m, paint) {
-    const g = this.store.city[name], own = !!g[0].userData.plan; let h = this.flock.get(name); if (!h) { const [a, b] = !own ? [170, 1500] : /^tow|^gls/.test(name) ? [150, g[2] ? 520 : 3200] : /^hou|^hut|^shed|^bun/.test(name) ? [120, 1000] : [125, 1500]; this.flock.set(name, h = new Herd(this, own ? this.mats.front : this.mats.house, [{ geo: g[0], to: a, shadow: true }, { geo: g[1], to: b }, ...(g[2] ? [{ geo: g[2], to: 3200 }] : []), { geo: g[1], to: 110, mirror: true }])); } h.add(m, paint);
+    const g = this.store.city[name], own = !!g[0].userData.plan; let h = this.flock.get(name); if (!h) { const [a, b] = !own ? [170, 1500] : name[0] === 'p' ? [190, 2600] : /^tow|^gls/.test(name) ? [150, g[2] ? 520 : 3200] : /^hou|^hut|^shed|^bun/.test(name) ? [120, 1000] : [125, 1500]; this.flock.set(name, h = new Herd(this, own ? this.mats.front : this.mats.house, [{ geo: g[0], to: a, shadow: true }, { geo: g[1], to: b }, ...(g[2] ? [{ geo: g[2], to: 3200 }] : []), { geo: g[1], to: 110, mirror: true }])); } h.add(m, paint);
   }
   flats(side, s, d, back, h, o = {}) { const w = o.w || 14, b = this.put(s + d / 2, this.out(side, back + w / 2), o.y || 0); return this.raise(b, o.style === 2 ? 'gls' : 'flat', side, { x: -side * w / 2, d, h, w, paint: this.paint(o.tint || this.some(WALLS)) }) ? b : old.flats.call(this, side, s, d, back, h, o); }
   /* Tiled village house, turned a little. */
   house(s, x, side) { const r = this.r, w = 7 + r() * 3, d = 8 + r() * 5, b = this.put(s, x, -0.3); if (!this.raise(b, 'house', side, { x: -side * w / 2, d, h: r() < 0.25 ? 6.7 : 3.6, paint: this.paint(this.some(LIME)), turn: (r() - 0.5) * 0.5, loose: 1.06 })) old.house.call(this, s, x, side); }
   hut(s, x, side) { const list = this.stock('hut'); if (!list.length) return old.hut.call(this, s, x, side); const [n, W] = this.some(list), k = 0.92 + this.q() * 0.16, b = this.put(s, x - side * 3), m = this.putAt(b.solid, 0, 0, 0, side < 0 ? Math.PI : 0).scale(new THREE.Vector3(1, 0.95 + this.q() * 0.1, k)); this.home(n, m, this.paint(this.some(BRIGHT))); this.claim(m, 3, 4.4); return W * k + 0.25; }
-  /* The big single buildings draw their own walls until they get models. */
-  hotel(b) { this.loud = true; old.hotel.call(this, b); this.loud = false; }
-  csmt(b) { this.loud = true; old.csmt.call(this, b); this.loud = false; }
-  domedHall(b) { this.loud = true; old.domedHall.call(this, b); this.loud = false; }
 
   /* ---------- trees, people, street things ---------- */
   /* One tree: the real model close by, its picture further off. size: times the model's own height. */
@@ -308,4 +307,5 @@ export class RealRoad extends Stage {
   update(cam, t, dt, ps) { const want = this.tunnels.length && this.inTunnel(ps, -4) ? 1 : 0; this.dim += (want - this.dim) * Math.min(1, dt * 3.5); super.update(cam, t, dt, ps); this.glow(cam);
     const k = this.rank ?? 2, reach = [0, 85, 130][k]; if (this.trees) this.trees.material.uniforms.uNear.value = k ? 130 : 84.5; for (const m of this.tufts) m.uniforms.uReach.value = reach; for (const m of this.green_) { const c = m.geometry.boundingSphere; m.visible = k > 0 && c.center.distanceTo(cam.position) - c.radius < reach * 1.9; } }
 }
+Object.assign(RealRoad.prototype, PLACES);
 for (const k of Object.getOwnPropertyNames(old)) if (k !== 'constructor' && !(k in RealRoad.prototype)) RealRoad.prototype[k] = old[k];
